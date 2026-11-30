@@ -3,6 +3,8 @@ import type {
   ConversationSummary,
   Lead,
   WhatsAppTemplate,
+  SendTemplateRequest,
+  SendTemplateResponse,
   BillingStats,
   User,
   AuthResponse,
@@ -210,6 +212,65 @@ export async function fetchMetaAnalytics(): Promise<any> {
   } catch (err) {
     console.error("fetchMetaAnalytics error:", err);
     return null;
+  }
+}
+
+/**
+ * Fetches approved WhatsApp message templates from Meta via Cloudflare Worker.
+ */
+export async function fetchTemplates(): Promise<{
+  success: boolean;
+  templates: WhatsAppTemplate[];
+  count: number;
+  error?: string;
+}> {
+  try {
+    const res = await fetch(`${WORKER_URL}/api/templates`, {
+      cache: "no-store",
+    });
+    const data = await res.json();
+    return {
+      success: !!data.success,
+      templates: data.templates || [],
+      count: data.count || (data.templates?.length ?? 0),
+      error: data.error,
+    };
+  } catch (err: any) {
+    console.error("fetchTemplates error:", err);
+    return {
+      success: false,
+      templates: [],
+      count: 0,
+      error: err.message || "Failed to connect to backend",
+    };
+  }
+}
+
+/**
+ * Sends a WhatsApp Template message to one or more recipient numbers.
+ */
+export async function sendWhatsAppTemplate(
+  req: SendTemplateRequest
+): Promise<SendTemplateResponse> {
+  try {
+    const res = await fetch(`${WORKER_URL}/api/send-template`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        recipients: req.recipients,
+        templateName: req.templateName,
+        language: req.language || "en_US",
+        components: req.components,
+      }),
+    });
+    const data = await res.json();
+    return data;
+  } catch (err: any) {
+    console.error("sendWhatsAppTemplate error:", err);
+    return {
+      success: false,
+      error: err.message || "Network request failed while sending template.",
+    };
   }
 }
 

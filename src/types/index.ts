@@ -37,12 +37,47 @@ export interface Lead {
   created_at: number;
 }
 
+export interface TemplateComponent {
+  type: "HEADER" | "BODY" | "FOOTER" | "BUTTONS" | string;
+  format?: "TEXT" | "IMAGE" | "DOCUMENT" | "VIDEO" | string;
+  text?: string;
+  example?: any;
+  buttons?: Array<{
+    type: string;
+    text: string;
+    url?: string;
+    phone_number?: string;
+  }>;
+}
+
 export interface WhatsAppTemplate {
   name: string;
-  status: string;
-  category: string;
+  status: "APPROVED" | "PENDING" | "REJECTED" | "PAUSED" | string;
+  category: "MARKETING" | "UTILITY" | "AUTHENTICATION" | string;
   language: string;
   id: string;
+  components?: TemplateComponent[];
+}
+
+export interface SendTemplateRequest {
+  recipients: string[];
+  templateName: string;
+  language?: string;
+  components?: any[];
+}
+
+export interface SendTemplateResponse {
+  success: boolean;
+  total?: number;
+  sent_count?: number;
+  failed_count?: number;
+  results?: Array<{
+    to: string;
+    success: boolean;
+    message_id?: string;
+    error?: string;
+  }>;
+  error?: string;
 }
 
 export interface BillingStats {
