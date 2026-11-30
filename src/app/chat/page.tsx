@@ -23,11 +23,14 @@ function ChatInbox() {
   const [isLoadingConversations, setIsLoadingConversations] = useState(true);
   const [isLoadingMessages, setIsLoadingMessages] = useState(false);
 
-  // Keep a ref to selectedPhone to avoid reconnecting Pusher channel on every switch
+  // Keep a ref to selectedPhone to avoid race conditions and stale Pusher callbacks
   const selectedPhoneRef = useRef<string | null>(selectedPhone);
   useEffect(() => {
     selectedPhoneRef.current = selectedPhone;
   }, [selectedPhone]);
+
+  // Request counter to avoid race conditions when switching between chats quickly
+  const activeRequestIdRef = useRef<number>(0);
 
   const hasLoadedInitialConversations = useRef(false);
 
@@ -45,12 +48,20 @@ function ChatInbox() {
     if (showLoading) setIsLoadingConversations(false);
   }, []);
 
-  // Load messages for a specific phone number
+  // Load messages for a specific phone number with race-condition guard
   const loadMessages = useCallback(async (phone: string, showLoading = false, force = false) => {
-    if (showLoading) setIsLoadingMessages(true);
+    const reqId = ++activeRequestIdRef.current;
+    if (showLoading) {
+      setIsLoadingMessages(true);
+      // Instantly clear old messages so they NEVER appear for the newly selected chat
+      setMessages([]);
+    }
     const msgs = await fetchMessages(phone, force);
-    setMessages(msgs);
-    if (showLoading) setIsLoadingMessages(false);
+    // Only commit messages if this request is still the active one and matches selected phone
+    if (reqId === activeRequestIdRef.current && selectedPhoneRef.current === phone) {
+      setMessages(msgs);
+      setIsLoadingMessages(false);
+    }
   }, []);
 
   // Initial load of conversation list (Only runs once on mount)
@@ -60,14 +71,16 @@ function ChatInbox() {
     loadConversations(true);
   }, [loadConversations]);
 
-  // URL searchParams change handling
+  // Sync from URL searchParams ONLY when changed externally (initial load or browser back/forward)
+  const lastParamPhoneRef = useRef<string | null>(initialPhone);
   useEffect(() => {
-    if (initialPhone && initialPhone !== selectedPhone) {
+    if (initialPhone !== lastParamPhoneRef.current) {
+      lastParamPhoneRef.current = initialPhone;
       setSelectedPhone(initialPhone);
     }
-  }, [initialPhone, selectedPhone]);
+  }, [initialPhone]);
 
-  // When selected phone changes, fetch its initial message history once
+  // When selected phone changes, fetch its initial message history
   useEffect(() => {
     if (selectedPhone) {
       loadMessages(selectedPhone, true);
@@ -154,7 +167,12 @@ function ChatInbox() {
   );
 
   const handleSelectConversation = (phone: string) => {
+    if (phone === selectedPhone) return;
+    lastParamPhoneRef.current = phone;
     setSelectedPhone(phone);
+    setMessages([]); // Instantly clear previous chat messages
+    setIsLoadingMessages(true);
+
     // Mark as read locally
     setConversations((prev) =>
       prev.map((c) => (c.phone_number === phone ? { ...c, unread_count: 0 } : c))
@@ -165,7 +183,10 @@ function ChatInbox() {
   };
 
   const handleStartNewChat = (phone: string) => {
+    lastParamPhoneRef.current = phone;
     setSelectedPhone(phone);
+    setMessages([]);
+    setIsLoadingMessages(true);
     const params = new URLSearchParams(searchParams.toString());
     params.set("phone", phone);
     router.replace(`/chat?${params.toString()}`);
@@ -173,7 +194,9 @@ function ChatInbox() {
   };
 
   const handleBackToList = () => {
+    lastParamPhoneRef.current = null;
     setSelectedPhone(null);
+    setMessages([]);
     const params = new URLSearchParams(searchParams.toString());
     params.delete("phone");
     const q = params.toString();

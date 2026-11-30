@@ -55,15 +55,16 @@ const inFlightMessages = new Map<string, Promise<StoredMessage[]>>();
  * Automatically deduplicates simultaneous in-flight requests.
  */
 export async function fetchMessages(phone?: string, force = false): Promise<StoredMessage[]> {
-  const key = phone || "__all__";
+  const cleanPhone = phone ? phone.replace(/\D/g, "") : undefined;
+  const key = cleanPhone || "__all__";
   if (inFlightMessages.has(key) && !force) {
     return inFlightMessages.get(key)!;
   }
 
   const promise = (async () => {
     try {
-      const url = phone
-        ? `${WORKER_URL}/api/messages?phone=${encodeURIComponent(phone)}&limit=100`
+      const url = cleanPhone
+        ? `${WORKER_URL}/api/messages?phone=${encodeURIComponent(cleanPhone)}&limit=100`
         : `${WORKER_URL}/api/messages?limit=100`;
 
       const res = await fetch(url, { cache: "no-store" });

@@ -46,27 +46,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (typeof window === "undefined") return null;
     const storedToken = localStorage.getItem(TOKEN_KEY);
     if (!storedToken) return null;
-    const storedEmail = localStorage.getItem("barber_auth_email");
-    const storedName = localStorage.getItem("barber_auth_name");
-    if (storedEmail) {
-      return {
-        id: storedToken.replace("demo_token_", "") || "user",
-        name: storedName || "Barber User",
-        email: storedEmail,
-        role: "admin",
-        created_at: Math.floor(Date.now() / 1000),
-        updated_at: Math.floor(Date.now() / 1000),
-      };
-    }
-    return null;
+    const storedEmail = localStorage.getItem("barber_auth_email") || "admin@thebarbershop.com";
+    const storedName = localStorage.getItem("barber_auth_name") || "Barber Admin";
+    return {
+      id: storedToken.replace("demo_token_", "") || "user",
+      name: storedName,
+      email: storedEmail,
+      role: "admin",
+      created_at: Math.floor(Date.now() / 1000),
+      updated_at: Math.floor(Date.now() / 1000),
+    };
   });
 
   const [isLoading, setIsLoading] = useState<boolean>(() => {
     if (typeof window === "undefined") return true;
     const stored = localStorage.getItem(TOKEN_KEY);
-    // If no token exists in localStorage, user is immediately unauthenticated
-    if (!stored) return false;
-    return false;
+    // If token exists in localStorage, user is immediately authenticated with zero wait
+    if (stored) return false;
+    // Otherwise keep loading until NextAuth checks session
+    return true;
   });
 
   // Sync NextAuth Google session or Token authentication

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import {
   Send,
   User,
@@ -53,10 +53,21 @@ export default function ChatWindow({
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  // Auto scroll to bottom when messages change or chat is selected
+  // Filter messages strictly for the currently selected phone number
+  const displayedMessages = useMemo(() => {
+    if (!phone) return [];
+    const cleanPhone = phone.replace(/\D/g, "");
+    return messages.filter((m) => {
+      const fromDigits = m.from_number ? m.from_number.replace(/\D/g, "") : "";
+      const toDigits = m.to_number ? m.to_number.replace(/\D/g, "") : "";
+      return fromDigits === cleanPhone || toDigits === cleanPhone;
+    });
+  }, [messages, phone]);
+
+  // Auto scroll to bottom when displayed messages change
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+  }, [displayedMessages]);
 
   // Clear states when switching contacts
   useEffect(() => {
@@ -210,7 +221,14 @@ export default function ChatWindow({
 
       {/* Messages Stream */}
       <div className="flex-1 overflow-y-auto p-4 space-y-2.5 wa-chat-bg">
-        {messages.length === 0 ? (
+        {isLoading ? (
+          <div className="h-full flex items-center justify-center">
+            <div className="flex flex-col items-center space-y-2 text-slate-500">
+              <RotateCw className="w-5 h-5 animate-spin text-amber-600" />
+              <span className="text-xs">Loading conversation...</span>
+            </div>
+          </div>
+        ) : displayedMessages.length === 0 ? (
           <div className="h-full flex items-center justify-center">
             <div className="bg-white/90 backdrop-blur-xs px-4 py-2.5 rounded-xl shadow-xs border border-slate-200 text-xs text-slate-600 text-center max-w-sm">
               <Sparkles className="w-4 h-4 text-amber-600 mx-auto mb-1" />
@@ -218,7 +236,7 @@ export default function ChatWindow({
             </div>
           </div>
         ) : (
-          messages.map((msg) => {
+          displayedMessages.map((msg) => {
             const isOutbound = msg.direction === "outbound";
 
             return (
