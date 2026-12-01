@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { getPusherClient } from "@/lib/pusher";
 import { fetchConversations } from "@/lib/api";
 import { playNotificationSound } from "@/lib/audio";
-import type { StoredMessage } from "@/types";
+import type { StoredMessage, Lead } from "@/types";
 
 interface NotificationContextType {
   unreadCount: number;
@@ -128,10 +128,36 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       }
     };
 
+    const handleNewLead = (data: { lead: Lead }) => {
+      const lead = data?.lead;
+      if (!lead) return;
+
+      playNotificationSound();
+
+      if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") {
+        try {
+          const n = new Notification(`New Sales Lead: ${lead.customer_name || lead.phone_number}`, {
+            body: lead.summary || `${lead.service} • ${lead.sub_service || ""}`.trim(),
+            icon: "/favicon.ico",
+            tag: `lead-${lead.id}`,
+          });
+
+          n.onclick = () => {
+            window.focus();
+            router.push("/leads");
+          };
+        } catch (e) {
+          console.warn("Lead notification trigger failed:", e);
+        }
+      }
+    };
+
     channel.bind("new-message", handleNewMessage);
+    channel.bind("new-lead", handleNewLead);
 
     return () => {
       channel.unbind("new-message", handleNewMessage);
+      channel.unbind("new-lead", handleNewLead);
     };
   }, [router]);
 

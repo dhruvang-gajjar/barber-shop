@@ -17,14 +17,33 @@ import {
   ShieldAlert,
   Sparkles,
   ChevronRight,
-  MessageSquare,
+  Image as ImageIcon,
+  Video,
+  File,
+  Phone,
+  Link2,
 } from "lucide-react";
 import {
   fetchTemplates,
   sendWhatsAppTemplate,
   fetchConversations,
 } from "@/lib/api";
-import type { WhatsAppTemplate, SendTemplateResponse } from "@/types";
+import type { WhatsAppTemplate, SendTemplateResponse, TemplateComponent } from "@/types";
+
+function extractHeaderMediaInfo(header?: TemplateComponent): {
+  format?: string;
+  mediaUrl?: string;
+} {
+  if (!header) return {};
+  const format = header.format?.toUpperCase();
+  const handleUrl = Array.isArray(header.example?.header_handle)
+    ? header.example.header_handle[0]
+    : undefined;
+  return {
+    format,
+    mediaUrl: typeof handleUrl === "string" ? handleUrl : undefined,
+  };
+}
 
 export default function TemplatesPage() {
   const [templates, setTemplates] = useState<WhatsAppTemplate[]>([]);
@@ -35,6 +54,10 @@ export default function TemplatesPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
   const [selectedTemplate, setSelectedTemplate] = useState<WhatsAppTemplate | null>(null);
+
+  // Media header URL override (pre-filled with template's header_handle) & dynamic body params
+  const [customMediaUrl, setCustomMediaUrl] = useState("");
+  const [mediaLoadError, setMediaLoadError] = useState(false);
 
   // Recipient numbers input & recent contacts
   const [recipientsInput, setRecipientsInput] = useState("");
@@ -93,6 +116,24 @@ export default function TemplatesPage() {
     loadData();
   }, [loadData]);
 
+  // Sync media URL & reset error when selectedTemplate changes
+  const headerComponent = selectedTemplate?.components?.find((c) => c.type === "HEADER");
+  const bodyComponent = selectedTemplate?.components?.find((c) => c.type === "BODY");
+  const footerComponent = selectedTemplate?.components?.find((c) => c.type === "FOOTER");
+  const buttonsComponent = selectedTemplate?.components?.find((c) => c.type === "BUTTONS");
+  const { format: headerFormat, mediaUrl: templateSampleMediaUrl } =
+    extractHeaderMediaInfo(headerComponent);
+
+  useEffect(() => {
+    setCustomMediaUrl(templateSampleMediaUrl || "");
+    setMediaLoadError(false);
+    setSendResult(null);
+  }, [selectedTemplate, templateSampleMediaUrl]);
+
+  const effectiveMediaUrl = customMediaUrl.trim() || templateSampleMediaUrl;
+  const isMediaHeader =
+    headerFormat === "IMAGE" || headerFormat === "VIDEO" || headerFormat === "DOCUMENT";
+
   // Parse and normalize recipient phone numbers
   const parsedRecipients = useMemo(() => {
     if (!recipientsInput.trim()) return [];
@@ -100,7 +141,7 @@ export default function TemplatesPage() {
     const cleaned = rawTokens
       .map((t) => t.replace(/[^0-9]/g, ""))
       .filter((digits) => digits.length >= 7);
-    return Array.from(new Set(cleaned)); // deduplicate
+    return Array.from(new Set(cleaned));
   }, [recipientsInput]);
 
   // Filter templates by category and search
@@ -124,7 +165,6 @@ export default function TemplatesPage() {
     return ["ALL", ...Array.from(set)];
   }, [templates]);
 
-  // Handle adding recent contact to recipients
   const handleAddRecipient = (phone: string) => {
     const cleanPhone = phone.replace(/[^0-9]/g, "");
     if (!cleanPhone) return;
@@ -137,7 +177,7 @@ export default function TemplatesPage() {
     }
   };
 
-  // Broadcast / Send Template Handler
+  // Broadcast / Send Template Handler (attaches header media parameter when required)
   const handleSendTemplate = async () => {
     if (!selectedTemplate) return;
     if (parsedRecipients.length === 0) {
@@ -149,10 +189,25 @@ export default function TemplatesPage() {
     setSendResult(null);
 
     try {
+      const components: any[] = [];
+      if (isMediaHeader && effectiveMediaUrl) {
+        const paramType = headerFormat!.toLowerCase(); // 'video' | 'image' | 'document'
+        components.push({
+          type: "header",
+          parameters: [
+            {
+              type: paramType,
+              [paramType]: { link: effectiveMediaUrl },
+            },
+          ],
+        });
+      }
+
       const res = await sendWhatsAppTemplate({
         recipients: parsedRecipients,
         templateName: selectedTemplate.name,
         language: selectedTemplate.language || "en_US",
+        ...(components.length > 0 ? { components } : {}),
       });
 
       setSendResult(res);
@@ -171,12 +226,6 @@ export default function TemplatesPage() {
     setCopiedTokenCmd(true);
     setTimeout(() => setCopiedTokenCmd(false), 2000);
   };
-
-  // Helper to extract component previews
-  const headerComponent = selectedTemplate?.components?.find((c) => c.type === "HEADER");
-  const bodyComponent = selectedTemplate?.components?.find((c) => c.type === "BODY");
-  const footerComponent = selectedTemplate?.components?.find((c) => c.type === "FOOTER");
-  const buttonsComponent = selectedTemplate?.components?.find((c) => c.type === "BUTTONS");
 
   return (
     <div className="flex-1 flex flex-col h-full overflow-y-auto bg-gradient-to-b from-stone-50/70 via-slate-50/50 to-white text-slate-800">
@@ -226,8 +275,7 @@ export default function TemplatesPage() {
                   <span>Meta Access Token Expired (OAuthException 190)</span>
                 </h3>
                 <p className="text-xs text-rose-800/90 mt-1 leading-relaxed">
-                  The WhatsApp Cloud API Access Token in Cloudflare Worker expired on Tuesday, Nov 24.
-                  Incoming messages are received and stored, but Meta blocks automated replies and template broadcasts until a refreshed token is configured.
+                  The WhatsApp Cloud API Access Token in Cloudflare Worker has expired. Refresh your token in Cloudflare secrets to fetch and send templates.
                 </p>
 
                 <div className="mt-3.5 pt-3 border-t border-rose-200/70 flex flex-wrap items-center gap-3">
@@ -258,7 +306,7 @@ export default function TemplatesPage() {
           </div>
         )}
 
-        {/* Generic Error Warning (if not token expired) */}
+        {/* Generic Error Warning */}
         {!isTokenExpired && error && (
           <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-4 text-xs text-amber-900 flex items-start space-x-3">
             <AlertTriangle className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
@@ -288,7 +336,6 @@ export default function TemplatesPage() {
                 />
               </div>
 
-              {/* Category Filter Pills */}
               {categories.length > 1 && (
                 <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
                   {categories.map((cat) => (
@@ -329,6 +376,8 @@ export default function TemplatesPage() {
               <div className="space-y-3">
                 {filteredTemplates.map((tpl) => {
                   const isSelected = selectedTemplate?.name === tpl.name;
+                  const tplHeader = tpl.components?.find((c) => c.type === "HEADER");
+                  const { format: tplFormat, mediaUrl: tplMediaUrl } = extractHeaderMediaInfo(tplHeader);
                   const body = tpl.components?.find((c) => c.type === "BODY")?.text || "No preview body available";
 
                   return (
@@ -343,7 +392,7 @@ export default function TemplatesPage() {
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
-                          <div className="flex items-center space-x-2">
+                          <div className="flex items-center flex-wrap gap-2">
                             <span className="font-mono font-bold text-xs text-slate-900 truncate">
                               {tpl.name}
                             </span>
@@ -358,6 +407,14 @@ export default function TemplatesPage() {
                             >
                               {tpl.status || "UNKNOWN"}
                             </span>
+                            {tplFormat && tplFormat !== "TEXT" && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200/60">
+                                {tplFormat === "VIDEO" && <Video className="w-2.5 h-2.5" />}
+                                {tplFormat === "IMAGE" && <ImageIcon className="w-2.5 h-2.5" />}
+                                {tplFormat === "DOCUMENT" && <File className="w-2.5 h-2.5" />}
+                                <span>{tplFormat}</span>
+                              </span>
+                            )}
                           </div>
 
                           <div className="flex items-center space-x-2 mt-1 text-[11px] text-slate-500 font-medium">
@@ -374,9 +431,34 @@ export default function TemplatesPage() {
                         />
                       </div>
 
-                      <p className="mt-2.5 text-xs text-slate-600 line-clamp-2 leading-relaxed bg-slate-50/60 p-2.5 rounded-xl border border-slate-100 font-sans">
-                        {body}
-                      </p>
+                      {/* Compact Card Media & Body Row */}
+                      <div className="mt-2.5 flex items-start gap-3">
+                        {tplMediaUrl && tplFormat === "IMAGE" && (
+                          <img
+                            src={tplMediaUrl}
+                            alt={tpl.name}
+                            referrerPolicy="no-referrer"
+                            className="w-16 h-16 rounded-xl object-cover border border-slate-200 flex-shrink-0 bg-slate-100"
+                          />
+                        )}
+                        {tplMediaUrl && tplFormat === "VIDEO" && (
+                          <div className="w-16 h-16 rounded-xl overflow-hidden border border-slate-200 flex-shrink-0 bg-slate-900 relative flex items-center justify-center">
+                            <video
+                              src={tplMediaUrl}
+                              muted
+                              playsInline
+                              preload="metadata"
+                              className="w-full h-full object-cover opacity-80"
+                            />
+                            <div className="absolute inset-0 flex items-center justify-center bg-black/20">
+                              <Video className="w-4 h-4 text-white drop-shadow" />
+                            </div>
+                          </div>
+                        )}
+                        <p className="flex-1 text-xs text-slate-600 line-clamp-2 leading-relaxed bg-slate-50/60 p-2.5 rounded-xl border border-slate-100 font-sans">
+                          {body}
+                        </p>
+                      </div>
                     </div>
                   );
                 })}
@@ -412,8 +494,61 @@ export default function TemplatesPage() {
                     </label>
 
                     <div className="p-4 rounded-2xl bg-[#EFEAE2] border border-[#DDD5C7] shadow-inner font-sans">
-                      <div className="max-w-[95%] bg-white rounded-2xl rounded-tl-xs p-3.5 shadow-xs space-y-2 text-slate-800">
-                        {/* Header Component */}
+                      <div className="max-w-[95%] bg-white rounded-2xl rounded-tl-xs p-3.5 shadow-xs space-y-2.5 text-slate-800">
+                        {/* Media Header Preview (IMAGE / VIDEO / DOCUMENT) */}
+                        {isMediaHeader && effectiveMediaUrl && !mediaLoadError && (
+                          <div className="rounded-xl overflow-hidden border border-slate-200/80 bg-slate-100">
+                            {headerFormat === "IMAGE" && (
+                              <img
+                                src={effectiveMediaUrl}
+                                alt={selectedTemplate.name}
+                                referrerPolicy="no-referrer"
+                                onError={() => setMediaLoadError(true)}
+                                className="w-full max-h-56 object-cover block"
+                              />
+                            )}
+                            {headerFormat === "VIDEO" && (
+                              <video
+                                key={effectiveMediaUrl}
+                                src={effectiveMediaUrl}
+                                controls
+                                playsInline
+                                preload="metadata"
+                                onError={() => setMediaLoadError(true)}
+                                className="w-full max-h-60 bg-black block"
+                              />
+                            )}
+                            {headerFormat === "DOCUMENT" && (
+                              <a
+                                href={effectiveMediaUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="flex items-center space-x-2.5 p-3 bg-slate-50 hover:bg-slate-100 text-xs font-medium text-slate-700 transition"
+                              >
+                                <File className="w-5 h-5 text-amber-600 flex-shrink-0" />
+                                <span className="truncate flex-1">Attached Document</span>
+                                <ExternalLink className="w-3.5 h-3.5 text-slate-400" />
+                              </a>
+                            )}
+                          </div>
+                        )}
+
+                        {isMediaHeader && (!effectiveMediaUrl || mediaLoadError) && (
+                          <div className="p-4 rounded-xl bg-slate-100 border border-dashed border-slate-300 text-center space-y-1 text-slate-500">
+                            {headerFormat === "VIDEO" ? (
+                              <Video className="w-6 h-6 mx-auto text-slate-400" />
+                            ) : (
+                              <ImageIcon className="w-6 h-6 mx-auto text-slate-400" />
+                            )}
+                            <p className="text-[11px] font-medium">
+                              {mediaLoadError
+                                ? "Could not load sample media preview (enter a public media URL below to preview & send)"
+                                : `${headerFormat} Header Attached`}
+                            </p>
+                          </div>
+                        )}
+
+                        {/* Text Header Component */}
                         {headerComponent?.text && (
                           <div className="font-bold text-xs text-slate-900 leading-snug">
                             {headerComponent.text}
@@ -440,6 +575,8 @@ export default function TemplatesPage() {
                                 key={idx}
                                 className="w-full py-1.5 px-3 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-center text-xs font-semibold text-emerald-700 flex items-center justify-center space-x-1.5"
                               >
+                                {btn.type === "PHONE_NUMBER" && <Phone className="w-3 h-3" />}
+                                {btn.type === "URL" && <Link2 className="w-3 h-3" />}
                                 <span>{btn.text}</span>
                               </div>
                             ))}
@@ -448,6 +585,32 @@ export default function TemplatesPage() {
                       </div>
                     </div>
                   </div>
+
+                  {/* Media Header URL Field (when template has IMAGE / VIDEO / DOCUMENT header) */}
+                  {isMediaHeader && (
+                    <div className="space-y-1.5">
+                      <label className="text-[11px] font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
+                        {headerFormat === "VIDEO" ? (
+                          <Video className="w-3.5 h-3.5 text-amber-600" />
+                        ) : headerFormat === "IMAGE" ? (
+                          <ImageIcon className="w-3.5 h-3.5 text-amber-600" />
+                        ) : (
+                          <File className="w-3.5 h-3.5 text-amber-600" />
+                        )}
+                        <span>{headerFormat} Header URL (sent with template)</span>
+                      </label>
+                      <input
+                        type="url"
+                        value={customMediaUrl}
+                        onChange={(e) => {
+                          setCustomMediaUrl(e.target.value);
+                          setMediaLoadError(false);
+                        }}
+                        placeholder="https://example.com/media.mp4"
+                        className="w-full px-3 py-2 bg-slate-50/80 hover:bg-slate-50 focus:bg-white border border-slate-200 focus:border-amber-500 rounded-xl text-[11px] font-mono text-slate-700 placeholder-slate-400 outline-none transition"
+                      />
+                    </div>
+                  )}
 
                   {/* Recipients Input */}
                   <div className="space-y-2">
@@ -553,7 +716,6 @@ export default function TemplatesPage() {
                         </p>
                       )}
 
-                      {/* Per Recipient Detailed Status */}
                       {sendResult.results && sendResult.results.length > 0 && (
                         <div className="space-y-1 pt-1 max-h-36 overflow-y-auto">
                           {sendResult.results.map((res, i) => (
