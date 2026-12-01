@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { getPusherClient } from "@/lib/pusher";
 import { fetchConversations } from "@/lib/api";
 import { playNotificationSound } from "@/lib/audio";
+import { useToast } from "@/context/ToastContext";
 import type { StoredMessage, Lead } from "@/types";
 
 interface NotificationContextType {
@@ -27,6 +28,7 @@ const NotificationContext = createContext<NotificationContextType>({
 
 export function NotificationProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
+  const { showToast } = useToast();
   const [unreadCount, setUnreadCount] = useState<number>(0);
   const [permission, setPermission] = useState<NotificationPermission>("default");
   const [isSupported, setIsSupported] = useState<boolean>(false);
@@ -152,14 +154,42 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       }
     };
 
+    const handleStatusUpdate = (data: {
+      message_id: string;
+      status: string;
+      recipient_id?: string;
+      phone_number?: string;
+      error_message?: string;
+      errors?: any[];
+    }) => {
+      if (data.status === "failed") {
+        const recipient = data.recipient_id || data.phone_number || "recipient";
+        const detail =
+          data.error_message ||
+          data.errors?.[0]?.error_data?.details ||
+          data.errors?.[0]?.message ||
+          data.errors?.[0]?.title ||
+          "WhatsApp rejected delivery of this message.";
+
+        showToast({
+          type: "error",
+          title: `Message Failed (+${recipient})`,
+          message: detail,
+          duration: 12000,
+        });
+      }
+    };
+
     channel.bind("new-message", handleNewMessage);
     channel.bind("new-lead", handleNewLead);
+    channel.bind("status-update", handleStatusUpdate);
 
     return () => {
       channel.unbind("new-message", handleNewMessage);
       channel.unbind("new-lead", handleNewLead);
+      channel.unbind("status-update", handleStatusUpdate);
     };
-  }, [router]);
+  }, [router, showToast]);
 
   return (
     <NotificationContext.Provider

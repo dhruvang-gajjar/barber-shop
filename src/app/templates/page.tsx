@@ -28,6 +28,8 @@ import {
   sendWhatsAppTemplate,
   fetchConversations,
 } from "@/lib/api";
+import { getPusherClient } from "@/lib/pusher";
+import { useToast } from "@/context/ToastContext";
 import type { WhatsAppTemplate, SendTemplateResponse, TemplateComponent } from "@/types";
 
 function extractHeaderMediaInfo(header?: TemplateComponent): {
@@ -46,6 +48,7 @@ function extractHeaderMediaInfo(header?: TemplateComponent): {
 }
 
 export default function TemplatesPage() {
+  const { showToast } = useToast();
   const [templates, setTemplates] = useState<WhatsAppTemplate[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -181,7 +184,11 @@ export default function TemplatesPage() {
   const handleSendTemplate = async () => {
     if (!selectedTemplate) return;
     if (parsedRecipients.length === 0) {
-      alert("Please enter at least one valid phone number.");
+      showToast({
+        type: "warning",
+        title: "Missing Recipients",
+        message: "Please enter at least one valid phone number with country code.",
+      });
       return;
     }
 
@@ -211,15 +218,92 @@ export default function TemplatesPage() {
       });
 
       setSendResult(res);
+
+      if (!res.success || (res.failed_count && res.failed_count > 0)) {
+        const firstErr =
+          res.error ||
+          res.results?.find((r) => !r.success)?.error ||
+          "Template could not be sent.";
+        showToast({
+          type: "error",
+          title: "Template Send Issue",
+          message: firstErr,
+        });
+      } else {
+        showToast({
+          type: "success",
+          title: "Template Submitted to Meta",
+          message: `Dispatched to ${res.sent_count || parsedRecipients.length} number(s). Tracking live delivery...`,
+        });
+      }
     } catch (err: any) {
+      const errMsg = err.message || "Failed to dispatch template.";
       setSendResult({
         success: false,
-        error: err.message || "Failed to dispatch template.",
+        error: errMsg,
+      });
+      showToast({
+        type: "error",
+        title: "Template Send Failed",
+        message: errMsg,
       });
     } finally {
       setIsSending(false);
     }
   };
+
+  // Subscribe to Pusher delivery status updates for recently sent templates
+  useEffect(() => {
+    const pusher = getPusherClient();
+    if (!pusher) return;
+
+    const channel = pusher.subscribe("whatsapp-inbox");
+    const handleStatusUpdate = (data: {
+      message_id: string;
+      status: string;
+      error_message?: string;
+      errors?: any[];
+    }) => {
+      if (!data?.message_id) return;
+
+      setSendResult((prev) => {
+        if (!prev?.results) return prev;
+        const idx = prev.results.findIndex((r) => r.message_id === data.message_id);
+        if (idx === -1) return prev;
+
+        const updatedResults = [...prev.results];
+        const target = { ...updatedResults[idx] } as any;
+        target.deliveryStatus = data.status;
+
+        if (data.status === "failed") {
+          target.success = false;
+          target.error =
+            data.error_message ||
+            data.errors?.[0]?.error_data?.details ||
+            data.errors?.[0]?.message ||
+            data.errors?.[0]?.title ||
+            "Delivery failed";
+        }
+        updatedResults[idx] = target;
+
+        const sentCount = updatedResults.filter((r) => r.success).length;
+        const failedCount = updatedResults.filter((r) => !r.success).length;
+
+        return {
+          ...prev,
+          success: sentCount > 0,
+          sent_count: sentCount,
+          failed_count: failedCount,
+          results: updatedResults,
+        };
+      });
+    };
+
+    channel.bind("status-update", handleStatusUpdate);
+    return () => {
+      channel.unbind("status-update", handleStatusUpdate);
+    };
+  }, []);
 
   const copyCommand = (cmd: string) => {
     navigator.clipboard.writeText(cmd);
@@ -717,20 +801,27 @@ export default function TemplatesPage() {
                       )}
 
                       {sendResult.results && sendResult.results.length > 0 && (
-                        <div className="space-y-1 pt-1 max-h-36 overflow-y-auto">
-                          {sendResult.results.map((res, i) => (
+                        <div className="space-y-1 pt-1 max-h-40 overflow-y-auto">
+                          {sendResult.results.map((res: any, i: number) => (
                             <div
                               key={i}
-                              className="flex items-center justify-between text-[11px] font-mono bg-white/80 px-2 py-1 rounded-lg border border-slate-100"
+                              className="flex flex-col gap-0.5 text-[11px] font-mono bg-white/80 px-2.5 py-1.5 rounded-lg border border-slate-100"
                             >
-                              <span className="text-slate-700">{res.to}</span>
-                              {res.success ? (
-                                <span className="text-emerald-700 font-semibold flex items-center gap-1">
-                                  <Check className="w-3 h-3" /> Sent
-                                </span>
-                              ) : (
-                                <span className="text-rose-600 font-semibold truncate max-w-[150px]" title={res.error}>
-                                  Failed: {res.error}
+                              <div className="flex items-center justify-between">
+                                <span className="text-slate-700 font-semibold">{res.to}</span>
+                                {res.success ? (
+                                  <span className="text-emerald-700 font-semibold flex items-center gap-1 capitalize">
+                                    <Check className="w-3 h-3" /> {res.deliveryStatus || "Sent"}
+                                  </span>
+                                ) : (
+                                  <span className="text-rose-600 font-semibold flex items-center gap-1">
+                                    <XCircle className="w-3 h-3" /> Failed
+                                  </span>
+                                )}
+                              </div>
+                              {!res.success && res.error && (
+                                <span className="text-[10px] text-rose-600 break-words leading-snug">
+                                  {res.error}
                                 </span>
                               )}
                             </div>

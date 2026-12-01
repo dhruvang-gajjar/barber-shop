@@ -144,12 +144,27 @@ function ChatInbox() {
       });
     };
 
-    // 2. Instant Delivery Status Update
-    const handleStatusUpdate = (data: { message_id: string; status: any }) => {
+    // 2. Instant Delivery Status Update (including async failure errors)
+    const handleStatusUpdate = (data: {
+      message_id: string;
+      status: any;
+      error_message?: string;
+      errors?: any[];
+    }) => {
       setMessages((prev) =>
-        prev.map((m) =>
-          m.id === data.message_id ? { ...m, status: data.status } : m
-        )
+        prev.map((m) => {
+          if (m.id !== data.message_id) return m;
+          let nextMeta = m.metadata_json;
+          if (data.errors || data.error_message) {
+            try {
+              const parsed = m.metadata_json ? JSON.parse(m.metadata_json) : {};
+              if (data.errors) parsed.errors = data.errors;
+              if (data.error_message) parsed.error_message = data.error_message;
+              nextMeta = JSON.stringify(parsed);
+            } catch {}
+          }
+          return { ...m, status: data.status, metadata_json: nextMeta };
+        })
       );
     };
 

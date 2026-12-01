@@ -16,6 +16,7 @@ import {
 import type { StoredMessage } from "@/types";
 import { formatBubbleTime, formatPhoneNumber, cn } from "@/lib/utils";
 import { sendHumanMessage, resumeBotSession } from "@/lib/api";
+import { useToast } from "@/context/ToastContext";
 
 interface ChatWindowProps {
   phone: string | null;
@@ -45,6 +46,7 @@ export default function ChatWindow({
   onBack,
   className,
 }: ChatWindowProps) {
+  const { showToast } = useToast();
   const [inputText, setInputText] = useState("");
   const [isSending, setIsSending] = useState(false);
   const [isResumingBot, setIsResumingBot] = useState(false);
@@ -111,7 +113,13 @@ export default function ChatWindow({
       setStatusMessage("Message sent");
       setTimeout(() => setStatusMessage(null), 3000);
     } else {
-      setSendError(res.error || "Failed to send message via WhatsApp API.");
+      const errMsg = res.error || "Failed to send message via WhatsApp API.";
+      setSendError(errMsg);
+      showToast({
+        type: "error",
+        title: "Message Failed to Send",
+        message: errMsg,
+      });
     }
     setIsSending(false);
   };
@@ -238,6 +246,18 @@ export default function ChatWindow({
         ) : (
           displayedMessages.map((msg) => {
             const isOutbound = msg.direction === "outbound";
+            let failedReason: string | null = null;
+            if (isOutbound && msg.status === "failed" && msg.metadata_json) {
+              try {
+                const parsed = JSON.parse(msg.metadata_json);
+                if (parsed.error_message) {
+                  failedReason = parsed.error_message;
+                } else if (Array.isArray(parsed.errors) && parsed.errors[0]) {
+                  const e = parsed.errors[0];
+                  failedReason = `${e.code ? `#${e.code}: ` : ""}${e.error_data?.details || e.message || e.title || "Delivery failed"}`;
+                }
+              } catch {}
+            }
 
             return (
               <div
@@ -251,7 +271,9 @@ export default function ChatWindow({
                   className={cn(
                     "px-3.5 py-2 rounded-xl shadow-xs text-xs sm:text-sm text-slate-900 break-words relative",
                     isOutbound
-                      ? "bg-[#D9FDD3] rounded-tr-none border border-emerald-200/50"
+                      ? msg.status === "failed"
+                        ? "bg-rose-50 rounded-tr-none border border-rose-200"
+                        : "bg-[#D9FDD3] rounded-tr-none border border-emerald-200/50"
                       : "bg-white rounded-tl-none border border-slate-200"
                   )}
                 >
@@ -282,7 +304,9 @@ export default function ChatWindow({
                           <CheckCheck className="w-3.5 h-3.5 text-[#53bdeb]" />
                         )}
                         {msg.status === "failed" && (
-                          <AlertCircle className="w-3 h-3 text-red-500" />
+                          <span className="inline-flex items-center gap-0.5 text-rose-600 font-semibold">
+                            <AlertCircle className="w-3 h-3 text-rose-500" /> Failed
+                          </span>
                         )}
                         {!["sent", "delivered", "read", "failed"].includes(msg.status) && (
                           <Check className="w-3 h-3 text-slate-400" />
@@ -291,6 +315,12 @@ export default function ChatWindow({
                     )}
                   </div>
                 </div>
+
+                {isOutbound && msg.status === "failed" && (
+                  <p className="text-[10px] text-rose-600 mt-1 px-1 text-right max-w-xs">
+                    {failedReason || "Not delivered by WhatsApp"}
+                  </p>
+                )}
               </div>
             );
           })

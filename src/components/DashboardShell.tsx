@@ -3,6 +3,7 @@
 import React, { Suspense } from "react";
 import { usePathname } from "next/navigation";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
+import { ToastProvider } from "@/context/ToastContext";
 import { NotificationProvider } from "@/context/NotificationContext";
 import NextAuthProvider from "@/components/NextAuthProvider";
 import Navbar from "@/components/Navbar";
@@ -66,10 +67,12 @@ export default function DashboardShell({ children }: { children: React.ReactNode
   return (
     <NextAuthProvider>
       <AuthProvider>
-        <NotificationProvider>
-          <ServiceWorkerCleaner />
-          <ShellContent>{children}</ShellContent>
-        </NotificationProvider>
+        <ToastProvider>
+          <NotificationProvider>
+            <ServiceWorkerCleaner />
+            <ShellContent>{children}</ShellContent>
+          </NotificationProvider>
+        </ToastProvider>
       </AuthProvider>
     </NextAuthProvider>
   );
