@@ -22,11 +22,14 @@ import {
   File,
   Phone,
   Link2,
+  Upload,
 } from "lucide-react";
 import {
   fetchTemplates,
   sendWhatsAppTemplate,
   fetchConversations,
+  uploadTemplateMedia,
+  fetchMessageStatuses,
 } from "@/lib/api";
 import { getPusherClient } from "@/lib/pusher";
 import { useToast } from "@/context/ToastContext";
@@ -58,9 +61,13 @@ export default function TemplatesPage() {
   const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
   const [selectedTemplate, setSelectedTemplate] = useState<WhatsAppTemplate | null>(null);
 
-  // Media header URL override (pre-filled with template's header_handle) & dynamic body params
+  // Media header override: sample handle URL, custom HTTPS URL, or directly uploaded Meta media_id
   const [customMediaUrl, setCustomMediaUrl] = useState("");
+  const [uploadedMediaId, setUploadedMediaId] = useState<string | null>(null);
+  const [localPreviewUrl, setLocalPreviewUrl] = useState<string | null>(null);
+  const [isUploadingMedia, setIsUploadingMedia] = useState(false);
   const [mediaLoadError, setMediaLoadError] = useState(false);
+  const [isCheckingStatus, setIsCheckingStatus] = useState(false);
 
   // Recipient numbers input & recent contacts
   const [recipientsInput, setRecipientsInput] = useState("");
@@ -129,11 +136,16 @@ export default function TemplatesPage() {
 
   useEffect(() => {
     setCustomMediaUrl(templateSampleMediaUrl || "");
+    setUploadedMediaId(null);
+    setLocalPreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
     setMediaLoadError(false);
     setSendResult(null);
   }, [selectedTemplate, templateSampleMediaUrl]);
 
-  const effectiveMediaUrl = customMediaUrl.trim() || templateSampleMediaUrl;
+  const effectiveMediaUrl = localPreviewUrl || customMediaUrl.trim() || templateSampleMediaUrl;
   const isMediaHeader =
     headerFormat === "IMAGE" || headerFormat === "VIDEO" || headerFormat === "DOCUMENT";
 
@@ -180,7 +192,95 @@ export default function TemplatesPage() {
     }
   };
 
-  // Broadcast / Send Template Handler (attaches header media parameter when required)
+  const handleUploadMediaFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setIsUploadingMedia(true);
+    setMediaLoadError(false);
+
+    try {
+      const objectUrl = URL.createObjectURL(file);
+      const res = await uploadTemplateMedia(file);
+      if (res.success && res.media_id) {
+        setUploadedMediaId(res.media_id);
+        setLocalPreviewUrl((prev) => {
+          if (prev) URL.revokeObjectURL(prev);
+          return objectUrl;
+        });
+        showToast({
+          type: "success",
+          title: "Media Uploaded to WhatsApp",
+          message: `Ready to send with Media ID: ${res.media_id}${
+            res.relocated_faststart ? " (MP4 faststart applied)" : ""
+          }`,
+        });
+      } else {
+        URL.revokeObjectURL(objectUrl);
+        showToast({
+          type: "error",
+          title: "Media Upload Failed",
+          message: res.error || "Could not upload media file to Meta.",
+        });
+      }
+    } catch (err: any) {
+      showToast({
+        type: "error",
+        title: "Media Upload Error",
+        message: err.message || "Unexpected upload error.",
+      });
+    } finally {
+      setIsUploadingMedia(false);
+      e.target.value = "";
+    }
+  };
+
+  // Poll D1 message statuses for dispatched message IDs
+  const pollTrackedStatuses = useCallback(
+    async (idsToCheck?: string[]) => {
+      const currentIds =
+        idsToCheck ||
+        (sendResult?.results?.map((r) => r.message_id).filter(Boolean) as string[]) ||
+        [];
+      if (currentIds.length === 0) return;
+
+      setIsCheckingStatus(true);
+      try {
+        const res = await fetchMessageStatuses(currentIds);
+        if (res.success && Array.isArray(res.statuses)) {
+          const map = new Map(res.statuses.map((s) => [s.id, s]));
+          setSendResult((prev) => {
+            if (!prev?.results) return prev;
+            const updatedResults = prev.results.map((r: any) => {
+              const latest = r.message_id ? map.get(r.message_id) : undefined;
+              if (!latest) return r;
+              const isFailed = latest.status === "failed";
+              return {
+                ...r,
+                deliveryStatus: latest.status,
+                success: !isFailed,
+                error: isFailed ? latest.error_message || r.error || "Delivery failed" : r.error,
+              };
+            });
+            const sentCount = updatedResults.filter((r: any) => r.success).length;
+            const failedCount = updatedResults.filter((r: any) => !r.success).length;
+            return {
+              ...prev,
+              success: sentCount > 0,
+              sent_count: sentCount,
+              failed_count: failedCount,
+              results: updatedResults,
+            };
+          });
+        }
+      } finally {
+        setIsCheckingStatus(false);
+      }
+    },
+    [sendResult]
+  );
+
+  // Broadcast / Send Template Handler (attaches uploaded media_id or URL header parameter)
   const handleSendTemplate = async () => {
     if (!selectedTemplate) return;
     if (parsedRecipients.length === 0) {
@@ -197,17 +297,24 @@ export default function TemplatesPage() {
 
     try {
       const components: any[] = [];
-      if (isMediaHeader && effectiveMediaUrl) {
+      if (isMediaHeader) {
         const paramType = headerFormat!.toLowerCase(); // 'video' | 'image' | 'document'
-        components.push({
-          type: "header",
-          parameters: [
-            {
-              type: paramType,
-              [paramType]: { link: effectiveMediaUrl },
-            },
-          ],
-        });
+        if (uploadedMediaId) {
+          components.push({
+            type: "header",
+            parameters: [{ type: paramType, [paramType]: { id: uploadedMediaId } }],
+          });
+        } else if (customMediaUrl.trim() || templateSampleMediaUrl) {
+          components.push({
+            type: "header",
+            parameters: [
+              {
+                type: paramType,
+                [paramType]: { link: customMediaUrl.trim() || templateSampleMediaUrl },
+              },
+            ],
+          });
+        }
       }
 
       const res = await sendWhatsAppTemplate({
@@ -233,8 +340,17 @@ export default function TemplatesPage() {
         showToast({
           type: "success",
           title: "Template Submitted to Meta",
-          message: `Dispatched to ${res.sent_count || parsedRecipients.length} number(s). Tracking live delivery...`,
+          message: `Dispatched to ${res.sent_count || parsedRecipients.length} number(s). Verifying live delivery...`,
         });
+
+        const msgIds = (res.results?.map((r) => r.message_id).filter(Boolean) as string[]) || [];
+        if (msgIds.length > 0) {
+          [3000, 6500, 12000].forEach((ms) => {
+            setTimeout(() => {
+              pollTrackedStatuses(msgIds);
+            }, ms);
+          });
+        }
       }
     } catch (err: any) {
       const errMsg = err.message || "Failed to dispatch template.";
@@ -670,29 +786,81 @@ export default function TemplatesPage() {
                     </div>
                   </div>
 
-                  {/* Media Header URL Field (when template has IMAGE / VIDEO / DOCUMENT header) */}
+                  {/* Media Header Controls (when template has IMAGE / VIDEO / DOCUMENT header) */}
                   {isMediaHeader && (
-                    <div className="space-y-1.5">
-                      <label className="text-[11px] font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
-                        {headerFormat === "VIDEO" ? (
-                          <Video className="w-3.5 h-3.5 text-amber-600" />
-                        ) : headerFormat === "IMAGE" ? (
-                          <ImageIcon className="w-3.5 h-3.5 text-amber-600" />
-                        ) : (
-                          <File className="w-3.5 h-3.5 text-amber-600" />
-                        )}
-                        <span>{headerFormat} Header URL (sent with template)</span>
-                      </label>
-                      <input
-                        type="url"
-                        value={customMediaUrl}
-                        onChange={(e) => {
-                          setCustomMediaUrl(e.target.value);
-                          setMediaLoadError(false);
-                        }}
-                        placeholder="https://example.com/media.mp4"
-                        className="w-full px-3 py-2 bg-slate-50/80 hover:bg-slate-50 focus:bg-white border border-slate-200 focus:border-amber-500 rounded-xl text-[11px] font-mono text-slate-700 placeholder-slate-400 outline-none transition"
-                      />
+                    <div className="space-y-2 p-3 rounded-xl bg-slate-50/80 border border-slate-200/80">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-[11px] font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
+                          {headerFormat === "VIDEO" ? (
+                            <Video className="w-3.5 h-3.5 text-amber-600" />
+                          ) : headerFormat === "IMAGE" ? (
+                            <ImageIcon className="w-3.5 h-3.5 text-amber-600" />
+                          ) : (
+                            <File className="w-3.5 h-3.5 text-amber-600" />
+                          )}
+                          <span>{headerFormat} Header Media</span>
+                        </label>
+
+                        <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-bold transition cursor-pointer shadow-2xs">
+                          {isUploadingMedia ? (
+                            <RefreshCw className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <Upload className="w-3 h-3" />
+                          )}
+                          <span>{isUploadingMedia ? "Uploading..." : "Upload File"}</span>
+                          <input
+                            type="file"
+                            accept={
+                              headerFormat === "VIDEO"
+                                ? "video/mp4,video/3gpp"
+                                : headerFormat === "IMAGE"
+                                ? "image/jpeg,image/png,image/webp"
+                                : ".pdf,.doc,.docx"
+                            }
+                            onChange={handleUploadMediaFile}
+                            disabled={isUploadingMedia}
+                            className="hidden"
+                          />
+                        </label>
+                      </div>
+
+                      {uploadedMediaId ? (
+                        <div className="flex items-center justify-between bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5 text-[11px]">
+                          <span className="text-emerald-800 font-semibold truncate">
+                            Uploaded Media ID: {uploadedMediaId}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setUploadedMediaId(null);
+                              setLocalPreviewUrl((prev) => {
+                                if (prev) URL.revokeObjectURL(prev);
+                                return null;
+                              });
+                            }}
+                            className="text-[10px] text-emerald-700 underline ml-2 cursor-pointer"
+                          >
+                            Reset
+                          </button>
+                        </div>
+                      ) : (
+                        <input
+                          type="url"
+                          value={customMediaUrl}
+                          onChange={(e) => {
+                            setCustomMediaUrl(e.target.value);
+                            setMediaLoadError(false);
+                          }}
+                          placeholder="https://example.com/media.mp4"
+                          className="w-full px-3 py-2 bg-white border border-slate-200 focus:border-amber-500 rounded-xl text-[11px] font-mono text-slate-700 placeholder-slate-400 outline-none transition"
+                        />
+                      )}
+
+                      {headerFormat === "VIDEO" && !uploadedMediaId && (
+                        <p className="text-[10px] text-slate-500 leading-snug">
+                          Tip: Sample MP4 URLs are automatically faststart-optimized before send. For guaranteed Android playback on large HD videos, upload an H.264 MP4 (≤720p).
+                        </p>
+                      )}
                     </div>
                   )}
 
@@ -778,19 +946,33 @@ export default function TemplatesPage() {
                           : "bg-rose-50/80 border-rose-200 text-rose-900"
                       }`}
                     >
-                      <div className="flex items-center space-x-2 font-bold">
-                        {sendResult.success ? (
-                          <>
-                            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                            <span>
-                              Broadcast Dispatched! ({sendResult.sent_count || 1} sent)
-                            </span>
-                          </>
-                        ) : (
-                          <>
-                            <XCircle className="w-4 h-4 text-rose-600" />
-                            <span>Broadcast Failed</span>
-                          </>
+                      <div className="flex items-center justify-between gap-2 font-bold">
+                        <div className="flex items-center space-x-2">
+                          {sendResult.success ? (
+                            <>
+                              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                              <span>
+                                Broadcast Report ({sendResult.sent_count || 0} active / {sendResult.failed_count || 0} failed)
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <XCircle className="w-4 h-4 text-rose-600" />
+                              <span>Broadcast Failed</span>
+                            </>
+                          )}
+                        </div>
+
+                        {sendResult.results?.some((r) => r.message_id) && (
+                          <button
+                            type="button"
+                            onClick={() => pollTrackedStatuses()}
+                            disabled={isCheckingStatus}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/90 hover:bg-white border border-slate-200 text-[10px] font-semibold text-slate-700 transition cursor-pointer"
+                          >
+                            <RefreshCw className={`w-2.5 h-2.5 ${isCheckingStatus ? "animate-spin" : ""}`} />
+                            <span>Check Delivery</span>
+                          </button>
                         )}
                       </div>
 

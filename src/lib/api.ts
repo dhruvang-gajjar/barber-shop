@@ -275,6 +275,57 @@ export async function sendWhatsAppTemplate(
   }
 }
 
+/**
+ * Uploads a local image/video/document directly to Meta WhatsApp Media API (with MP4 faststart).
+ */
+export async function uploadTemplateMedia(file: File): Promise<{
+  success: boolean;
+  media_id?: string;
+  mime_type?: string;
+  relocated_faststart?: boolean;
+  error?: string;
+}> {
+  try {
+    const formData = new FormData();
+    formData.append("file", file);
+
+    const res = await fetch(`${WORKER_URL}/api/upload-media`, {
+      method: "POST",
+      body: formData,
+    });
+    return await res.json();
+  } catch (err: any) {
+    console.error("uploadTemplateMedia error:", err);
+    return { success: false, error: err.message || "Failed to upload media file" };
+  }
+}
+
+/**
+ * Polls live delivery status (sent, delivered, read, failed) for tracked message IDs.
+ */
+export async function fetchMessageStatuses(ids: string[]): Promise<{
+  success: boolean;
+  statuses: Array<{
+    id: string;
+    to: string;
+    status: "sent" | "delivered" | "read" | "failed" | string;
+    error_message?: string;
+  }>;
+}> {
+  if (!ids || ids.length === 0) return { success: true, statuses: [] };
+  try {
+    const res = await fetch(
+      `${WORKER_URL}/api/messages/statuses?ids=${encodeURIComponent(ids.join(","))}`,
+      { cache: "no-store" }
+    );
+    if (!res.ok) return { success: false, statuses: [] };
+    return await res.json();
+  } catch (err) {
+    console.error("fetchMessageStatuses error:", err);
+    return { success: false, statuses: [] };
+  }
+}
+
 // ==========================================
 // Authentication & Multi-User Client APIs
 // ==========================================
