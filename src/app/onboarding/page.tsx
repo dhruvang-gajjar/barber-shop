@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import {
   fetchCoexistenceConfig,
+  fetchCoexistenceConnections,
   completeCoexistenceOnboarding,
   triggerCoexistenceDataSync,
 } from "@/lib/api";
@@ -73,6 +74,23 @@ export default function OnboardingPage() {
 
   const [isSyncing, setIsSyncing] = useState<string | null>(null);
   const [copiedWebhook, setCopiedWebhook] = useState(false);
+  const [connections, setConnections] = useState<
+    Array<{
+      phone_number_id: string;
+      waba_id: string;
+      business_id?: string | null;
+      display_phone_number?: string | null;
+      verified_name?: string | null;
+      mode: string;
+      updated_at: number;
+      has_token: boolean;
+    }>
+  >([]);
+
+  const loadConnections = useCallback(async () => {
+    const list = await fetchCoexistenceConnections();
+    setConnections(list);
+  }, []);
 
   // Check HTTPS, saved App ID, and backend server readiness
   useEffect(() => {
@@ -92,7 +110,9 @@ export default function OnboardingPage() {
         }
       }
     });
-  }, []);
+
+    loadConnections();
+  }, [loadConnections]);
 
   // Load and initialize Facebook JS SDK when App ID is available
   useEffect(() => {
@@ -254,6 +274,7 @@ export default function OnboardingPage() {
             .then((res) => {
               setOnboardResult(res);
               if (res.success) {
+                loadConnections();
                 showToast({
                   type: "success",
                   title: "WhatsApp Connected!",
@@ -288,10 +309,17 @@ export default function OnboardingPage() {
     );
   }, [appId, configId, coexistenceEnabled, isHttps, showToast]);
 
-  const handleManualSync = async (syncType: "smb_app_state_sync" | "history") => {
-    setIsSyncing(syncType);
+  const handleManualSync = async (
+    syncType: "smb_app_state_sync" | "history",
+    overridePhoneId?: string
+  ) => {
+    setIsSyncing(overridePhoneId ? `${syncType}_${overridePhoneId}` : syncType);
     try {
-      const targetPhoneId = sessionInfo?.phone_number_id || onboardResult?.phone_number_id || undefined;
+      const targetPhoneId =
+        overridePhoneId ||
+        sessionInfo?.phone_number_id ||
+        onboardResult?.phone_number_id ||
+        undefined;
       const res = await triggerCoexistenceDataSync(syncType, targetPhoneId);
       if (res.success) {
         showToast({
@@ -514,15 +542,77 @@ export default function OnboardingPage() {
               )}
             </div>
 
-            {/* Manual Coexistence Sync Card */}
-            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 space-y-3">
-              <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
-                Coexistence Sync Controls (Onboarded Mobile App Numbers)
-              </h3>
-              <p className="text-xs text-slate-500 leading-relaxed">
-                After onboarding a WhatsApp Business app number, trigger contact & 180-day 1-on-1 chat history sync into D1:
-              </p>
-              <div className="flex flex-wrap gap-2.5">
+            {/* Connected Numbers List & Manual Sync Card */}
+            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
+                  Connected Coexistence Numbers ({connections.length})
+                </h3>
+                <button
+                  type="button"
+                  onClick={loadConnections}
+                  className="text-[11px] font-semibold text-amber-700 hover:text-amber-800 cursor-pointer"
+                >
+                  Refresh
+                </button>
+              </div>
+
+              {connections.length > 0 ? (
+                <div className="space-y-2.5">
+                  {connections.map((conn) => (
+                    <div
+                      key={conn.phone_number_id}
+                      className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-bold text-slate-900">
+                            {conn.display_phone_number || conn.phone_number_id}
+                          </span>
+                          {conn.verified_name && (
+                            <span className="text-[10px] font-medium text-slate-500 truncate">
+                              ({conn.verified_name})
+                            </span>
+                          )}
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[9px] font-bold uppercase">
+                            {conn.mode}
+                          </span>
+                        </div>
+                        <p className="text-[10px] font-mono text-slate-500 truncate">
+                          Phone ID: {conn.phone_number_id} • WABA: {conn.waba_id}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 flex-shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleManualSync("smb_app_state_sync", conn.phone_number_id)}
+                          disabled={Boolean(isSyncing)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-[11px] font-semibold transition cursor-pointer disabled:opacity-50"
+                        >
+                          <Users className="w-3 h-3 text-amber-600" />
+                          <span>Contacts</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleManualSync("history", conn.phone_number_id)}
+                          disabled={Boolean(isSyncing)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-[11px] font-semibold transition cursor-pointer disabled:opacity-50"
+                        >
+                          <History className="w-3 h-3 text-amber-600" />
+                          <span>History</span>
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-slate-500 leading-relaxed">
+                  No numbers onboarded via Embedded Signup yet. Once connected above, they appear here with automatic webhook routing and one-click Contact / 180-Day History sync.
+                </p>
+              )}
+
+              <div className="pt-2 border-t border-slate-100 flex flex-wrap gap-2.5">
                 <button
                   type="button"
                   onClick={() => handleManualSync("smb_app_state_sync")}
@@ -531,7 +621,7 @@ export default function OnboardingPage() {
                 >
                   <Users className="w-3.5 h-3.5 text-amber-600" />
                   <span>
-                    {isSyncing === "smb_app_state_sync" ? "Syncing..." : "Sync App Contacts"}
+                    {isSyncing === "smb_app_state_sync" ? "Syncing..." : "Sync Default Contacts"}
                   </span>
                 </button>
 
@@ -543,7 +633,7 @@ export default function OnboardingPage() {
                 >
                   <History className="w-3.5 h-3.5 text-amber-600" />
                   <span>
-                    {isSyncing === "history" ? "Requesting..." : "Sync 180-Day Chat History"}
+                    {isSyncing === "history" ? "Requesting..." : "Sync Default 180-Day History"}
                   </span>
                 </button>
               </div>

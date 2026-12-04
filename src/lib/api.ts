@@ -549,6 +549,27 @@ export async function completeCoexistenceOnboarding(payload: {
   }
 }
 
+export async function fetchCoexistenceConnections(): Promise<
+  Array<{
+    phone_number_id: string;
+    waba_id: string;
+    business_id?: string | null;
+    display_phone_number?: string | null;
+    verified_name?: string | null;
+    mode: string;
+    updated_at: number;
+    has_token: boolean;
+  }>
+> {
+  try {
+    const res = await fetch(`${WORKER_URL}/api/coexistence/connections`, { cache: "no-store" });
+    const data = await res.json();
+    return data.connections || [];
+  } catch {
+    return [];
+  }
+}
+
 export async function triggerCoexistenceDataSync(
   syncType: "smb_app_state_sync" | "history",
   phoneNumberId?: string
