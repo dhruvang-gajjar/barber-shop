@@ -166,16 +166,26 @@ function ChatInbox() {
       );
     };
 
+    let fallbackPollTimer: ReturnType<typeof setInterval> | null = null;
     const unsubMsg = subscribeRealtimeEvent("new-message", handleNewMessage, (provider) => {
       setIsPusherActive(provider !== "none");
+      if (provider === "none" && !fallbackPollTimer) {
+        fallbackPollTimer = setInterval(() => {
+          loadConversations(false, true);
+          if (selectedPhoneRef.current) {
+            loadMessages(selectedPhoneRef.current, false, true);
+          }
+        }, 8000);
+      }
     });
     const unsubStatus = subscribeRealtimeEvent("status-update", handleStatusUpdate);
 
     return () => {
+      if (fallbackPollTimer) clearInterval(fallbackPollTimer);
       unsubMsg();
       unsubStatus();
     };
-  }, []);
+  }, [loadConversations, loadMessages]);
 
   const selectedConversation = conversations.find(
     (c) => c.phone_number === selectedPhone
