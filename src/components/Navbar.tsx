@@ -7,6 +7,7 @@ import {
   Users,
   MessageSquare,
   FileText,
+  QrCode,
   Bell,
   LogOut,
   Menu,
@@ -25,6 +26,7 @@ export default function Navbar() {
   const isQueue = pathname === "/";
   const isChat = pathname === "/chat";
   const isTemplates = pathname === "/templates";
+  const isOnboarding = pathname === "/onboarding";
 
   return (
     <>
@@ -92,6 +94,18 @@ export default function Navbar() {
           >
             <FileText className="w-4 h-4 flex-shrink-0" />
             <span>Templates</span>
+          </Link>
+
+          <Link
+            href="/onboarding"
+            className={`flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition ${
+              isOnboarding
+                ? "bg-gradient-to-r from-slate-900 to-zinc-800 text-white shadow-xs"
+                : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
+            }`}
+          >
+            <QrCode className="w-4 h-4 flex-shrink-0" />
+            <span>Connect WhatsApp</span>
           </Link>
 
           {/* Desktop Push Alerts Status & Prompt */}
@@ -284,6 +298,19 @@ export default function Navbar() {
               >
                 <FileText className="w-4 h-4" />
                 <span>Templates</span>
+              </Link>
+
+              <Link
+                href="/onboarding"
+                onClick={() => setIsMobileDrawerOpen(false)}
+                className={`flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition ${
+                  isOnboarding
+                    ? "bg-gradient-to-r from-slate-900 to-zinc-800 text-white shadow-xs"
+                    : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
+                }`}
+              >
+                <QrCode className="w-4 h-4" />
+                <span>Connect WhatsApp</span>
               </Link>
             </nav>
 

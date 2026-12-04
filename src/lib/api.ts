@@ -502,3 +502,65 @@ export async function updateSalonAppointment(
     return { success: false, error: err.message || "Failed to update appointment" };
   }
 }
+
+// ==========================================
+// WhatsApp Coexistence & Embedded Signup v4
+// ==========================================
+
+export async function fetchCoexistenceConfig(): Promise<{
+  success: boolean;
+  has_app_id?: boolean;
+  has_app_secret?: boolean;
+  app_id?: string | null;
+}> {
+  try {
+    const res = await fetch(`${WORKER_URL}/api/coexistence/config`, { cache: "no-store" });
+    return await res.json();
+  } catch {
+    return { success: false };
+  }
+}
+
+export async function completeCoexistenceOnboarding(payload: {
+  code?: string;
+  waba_id?: string;
+  phone_number_id?: string;
+  business_id?: string;
+  app_id?: string;
+  coexistence?: boolean;
+}): Promise<{
+  success: boolean;
+  waba_id?: string | null;
+  phone_number_id?: string | null;
+  business_id?: string | null;
+  token_obtained?: boolean;
+  steps?: Record<string, { status: string; detail?: string }>;
+  error?: string;
+}> {
+  try {
+    const res = await fetch(`${WORKER_URL}/api/coexistence/onboard`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    return await res.json();
+  } catch (err: any) {
+    return { success: false, error: err.message || "Onboarding request failed" };
+  }
+}
+
+export async function triggerCoexistenceDataSync(
+  syncType: "smb_app_state_sync" | "history",
+  phoneNumberId?: string
+): Promise<{ success: boolean; request_id?: string; error?: string }> {
+  try {
+    const res = await fetch(`${WORKER_URL}/api/coexistence/sync`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sync_type: syncType, phone_number_id: phoneNumberId }),
+    });
+    return await res.json();
+  } catch (err: any) {
+    return { success: false, error: err.message || "Failed to trigger sync" };
+  }
+}
