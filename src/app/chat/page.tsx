@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import ConversationList from "@/components/ConversationList";
 import ChatWindow from "@/components/ChatWindow";
 import { fetchConversations, fetchMessages } from "@/lib/api";
-import { getPusherClient } from "@/lib/pusher";
+import { subscribeRealtimeEvent } from "@/lib/realtime";
 import { matchesWhatsAppScopeEvent } from "@/lib/whatsappScope";
 import { useNotification } from "@/context/NotificationContext";
 import type { ConversationSummary, StoredMessage } from "@/types";
@@ -90,18 +90,8 @@ function ChatInbox() {
     }
   }, [selectedPhone, loadMessages]);
 
-  // Pusher Real-time WebSocket Subscription for Live Chat
+  // Real-time WebSocket Subscription (Ably primary, Pusher fallback)
   useEffect(() => {
-    const pusher = getPusherClient();
-
-    if (!pusher) {
-      setIsPusherActive(false);
-      return;
-    }
-
-    setIsPusherActive(true);
-    const channel = pusher.subscribe("whatsapp-inbox");
-
     // 1. Instant New Message Event
     const handleNewMessage = (data: {
       message: StoredMessage;
@@ -176,12 +166,14 @@ function ChatInbox() {
       );
     };
 
-    channel.bind("new-message", handleNewMessage);
-    channel.bind("status-update", handleStatusUpdate);
+    const unsubMsg = subscribeRealtimeEvent("new-message", handleNewMessage, (provider) => {
+      setIsPusherActive(provider !== "none");
+    });
+    const unsubStatus = subscribeRealtimeEvent("status-update", handleStatusUpdate);
 
     return () => {
-      channel.unbind("new-message", handleNewMessage);
-      channel.unbind("status-update", handleStatusUpdate);
+      unsubMsg();
+      unsubStatus();
     };
   }, []);
 

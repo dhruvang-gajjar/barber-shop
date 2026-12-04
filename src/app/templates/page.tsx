@@ -31,7 +31,7 @@ import {
   uploadTemplateMedia,
   fetchMessageStatuses,
 } from "@/lib/api";
-import { getPusherClient } from "@/lib/pusher";
+import { subscribeRealtimeEvent } from "@/lib/realtime";
 import { useToast } from "@/context/ToastContext";
 import type { WhatsAppTemplate, SendTemplateResponse, TemplateComponent } from "@/types";
 
@@ -368,12 +368,8 @@ export default function TemplatesPage() {
     }
   };
 
-  // Subscribe to Pusher delivery status updates for recently sent templates
+  // Subscribe to Ably / Pusher delivery status updates for recently sent templates
   useEffect(() => {
-    const pusher = getPusherClient();
-    if (!pusher) return;
-
-    const channel = pusher.subscribe("whatsapp-inbox");
     const handleStatusUpdate = (data: {
       message_id: string;
       status: string;
@@ -415,10 +411,7 @@ export default function TemplatesPage() {
       });
     };
 
-    channel.bind("status-update", handleStatusUpdate);
-    return () => {
-      channel.unbind("status-update", handleStatusUpdate);
-    };
+    return subscribeRealtimeEvent("status-update", handleStatusUpdate);
   }, []);
 
   const copyCommand = (cmd: string) => {

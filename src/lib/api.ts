@@ -17,6 +17,27 @@ import { appendScopeQueryParams, getWhatsAppScope } from "./whatsappScope";
 const WORKER_URL =
   process.env.NEXT_PUBLIC_WORKER_URL || "https://meta-whatsapp-webhook.dhruvangg.workers.dev";
 
+export const AUTH_TOKEN_KEY = "barber_auth_token";
+
+export function getAuthToken(): string | null {
+  if (typeof window === "undefined") return null;
+  return window.localStorage.getItem(AUTH_TOKEN_KEY);
+}
+
+async function workerFetch(input: string, init?: RequestInit): Promise<Response> {
+  const headers = new Headers(init?.headers || {});
+  const token = getAuthToken();
+  if (token && !headers.has("Authorization")) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+  const res = await fetch(input, { ...init, headers });
+  if (res.status === 401 && typeof window !== "undefined") {
+    window.localStorage.removeItem(AUTH_TOKEN_KEY);
+    window.dispatchEvent(new CustomEvent("auth-expired"));
+  }
+  return res;
+}
+
 let inFlightConversations: Promise<ConversationSummary[]> | null = null;
 
 /**
@@ -32,7 +53,7 @@ export async function fetchConversations(force = false): Promise<ConversationSum
     try {
       const params = new URLSearchParams({ limit: "50" });
       appendScopeQueryParams(params);
-      const res = await fetch(`${WORKER_URL}/api/conversations?${params.toString()}`, {
+      const res = await workerFetch(`${WORKER_URL}/api/conversations?${params.toString()}`, {
         cache: "no-store",
       });
       if (!res.ok) throw new Error(`HTTP error ${res.status}`);
@@ -75,7 +96,7 @@ export async function fetchMessages(phone?: string, force = false): Promise<Stor
       appendScopeQueryParams(params);
       const url = `${WORKER_URL}/api/messages?${params.toString()}`;
 
-      const res = await fetch(url, { cache: "no-store" });
+      const res = await workerFetch(url, { cache: "no-store" });
       if (!res.ok) throw new Error(`HTTP error ${res.status}`);
       const data = await res.json();
       // Sort chronologically ascending for chat view
@@ -104,7 +125,7 @@ export async function sendHumanMessage(
 ): Promise<{ success: boolean; message_id?: string; error?: string }> {
   try {
     const scope = getWhatsAppScope();
-    const res = await fetch(`${WORKER_URL}/api/send-message`, {
+    const res = await workerFetch(`${WORKER_URL}/api/send-message`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -129,7 +150,7 @@ export async function resumeBotSession(
   phone: string
 ): Promise<{ success: boolean; error?: string }> {
   try {
-    const res = await fetch(`${WORKER_URL}/api/sessions/${encodeURIComponent(phone)}/resume`, {
+    const res = await workerFetch(`${WORKER_URL}/api/sessions/${encodeURIComponent(phone)}/resume`, {
       method: "POST",
     });
     return await res.json();
@@ -151,7 +172,7 @@ export async function fetchLeads(
     if (status) params.set("status", status);
     if (service) params.set("service", service);
 
-    const res = await fetch(`${WORKER_URL}/api/leads?${params.toString()}`, {
+    const res = await workerFetch(`${WORKER_URL}/api/leads?${params.toString()}`, {
       cache: "no-store",
     });
     if (!res.ok) throw new Error(`HTTP error ${res.status}`);
@@ -171,7 +192,7 @@ export async function updateLead(
   status: string
 ): Promise<{ success: boolean; error?: string }> {
   try {
-    const res = await fetch(`${WORKER_URL}/api/leads/${encodeURIComponent(id)}`, {
+    const res = await workerFetch(`${WORKER_URL}/api/leads/${encodeURIComponent(id)}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status }),
@@ -201,7 +222,7 @@ export async function checkBackendHealth(): Promise<{ status: string; environmen
  */
 export async function fetchBillingStats(): Promise<BillingStats | null> {
   try {
-    const res = await fetch(`${WORKER_URL}/api/billing-stats`, {
+    const res = await workerFetch(`${WORKER_URL}/api/billing-stats`, {
       cache: "no-store",
     });
     if (!res.ok) throw new Error(`HTTP error ${res.status}`);
@@ -218,7 +239,7 @@ export async function fetchBillingStats(): Promise<BillingStats | null> {
  */
 export async function fetchMetaAnalytics(): Promise<any> {
   try {
-    const res = await fetch(`${WORKER_URL}/api/meta-analytics`, {
+    const res = await workerFetch(`${WORKER_URL}/api/meta-analytics`, {
       cache: "no-store",
     });
     if (!res.ok) return null;
@@ -242,7 +263,7 @@ export async function fetchTemplates(): Promise<{
     const params = new URLSearchParams();
     appendScopeQueryParams(params);
     const qs = params.toString() ? `?${params.toString()}` : "";
-    const res = await fetch(`${WORKER_URL}/api/templates${qs}`, {
+    const res = await workerFetch(`${WORKER_URL}/api/templates${qs}`, {
       cache: "no-store",
     });
     const data = await res.json();
@@ -271,7 +292,7 @@ export async function sendWhatsAppTemplate(
 ): Promise<SendTemplateResponse> {
   try {
     const scope = getWhatsAppScope();
-    const res = await fetch(`${WORKER_URL}/api/send-template`, {
+    const res = await workerFetch(`${WORKER_URL}/api/send-template`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -311,7 +332,7 @@ export async function uploadTemplateMedia(file: File): Promise<{
       formData.append("phone_number_id", scope.phoneNumberId);
     }
 
-    const res = await fetch(`${WORKER_URL}/api/upload-media`, {
+    const res = await workerFetch(`${WORKER_URL}/api/upload-media`, {
       method: "POST",
       body: formData,
     });
@@ -336,7 +357,7 @@ export async function fetchMessageStatuses(ids: string[]): Promise<{
 }> {
   if (!ids || ids.length === 0) return { success: true, statuses: [] };
   try {
-    const res = await fetch(
+    const res = await workerFetch(
       `${WORKER_URL}/api/messages/statuses?ids=${encodeURIComponent(ids.join(","))}`,
       { cache: "no-store" }
     );
@@ -440,7 +461,7 @@ export async function fetchSalonAppointments(date?: string): Promise<SalonQueueR
     const url = date
       ? `${WORKER_URL}/api/salon/appointments?date=${encodeURIComponent(date)}`
       : `${WORKER_URL}/api/salon/appointments`;
-    const res = await fetch(url, { cache: "no-store" });
+    const res = await workerFetch(url, { cache: "no-store" });
     if (!res.ok) throw new Error(`HTTP error ${res.status}`);
     return await res.json();
   } catch (err) {
@@ -464,7 +485,7 @@ export async function fetchSalonServices(): Promise<{
   services: SalonService[];
 }> {
   try {
-    const res = await fetch(`${WORKER_URL}/api/salon/services`, { cache: "no-store" });
+    const res = await workerFetch(`${WORKER_URL}/api/salon/services`, { cache: "no-store" });
     if (!res.ok) throw new Error(`HTTP error ${res.status}`);
     return await res.json();
   } catch (err) {
@@ -486,7 +507,7 @@ export async function createSalonAppointment(data: {
   notes?: string;
 }): Promise<{ success: boolean; appointment?: Lead; error?: string }> {
   try {
-    const res = await fetch(`${WORKER_URL}/api/salon/appointments`, {
+    const res = await workerFetch(`${WORKER_URL}/api/salon/appointments`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(data),
@@ -513,7 +534,7 @@ export async function updateSalonAppointment(
   }
 ): Promise<{ success: boolean; appointment?: Lead; error?: string }> {
   try {
-    const res = await fetch(`${WORKER_URL}/api/salon/appointments/${id}`, {
+    const res = await workerFetch(`${WORKER_URL}/api/salon/appointments/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(data),
@@ -536,7 +557,7 @@ export async function fetchCoexistenceConfig(): Promise<{
   app_id?: string | null;
 }> {
   try {
-    const res = await fetch(`${WORKER_URL}/api/coexistence/config`, { cache: "no-store" });
+    const res = await workerFetch(`${WORKER_URL}/api/coexistence/config`, { cache: "no-store" });
     return await res.json();
   } catch {
     return { success: false };
@@ -560,7 +581,7 @@ export async function completeCoexistenceOnboarding(payload: {
   error?: string;
 }> {
   try {
-    const res = await fetch(`${WORKER_URL}/api/coexistence/onboard`, {
+    const res = await workerFetch(`${WORKER_URL}/api/coexistence/onboard`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
@@ -584,7 +605,7 @@ export async function fetchCoexistenceConnections(): Promise<
   }>
 > {
   try {
-    const res = await fetch(`${WORKER_URL}/api/coexistence/connections`, { cache: "no-store" });
+    const res = await workerFetch(`${WORKER_URL}/api/coexistence/connections`, { cache: "no-store" });
     const data = await res.json();
     return data.connections || [];
   } catch {
@@ -597,7 +618,7 @@ export async function triggerCoexistenceDataSync(
   phoneNumberId?: string
 ): Promise<{ success: boolean; request_id?: string; error?: string }> {
   try {
-    const res = await fetch(`${WORKER_URL}/api/coexistence/sync`, {
+    const res = await workerFetch(`${WORKER_URL}/api/coexistence/sync`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ sync_type: syncType, phone_number_id: phoneNumberId }),
@@ -605,5 +626,81 @@ export async function triggerCoexistenceDataSync(
     return await res.json();
   } catch (err: any) {
     return { success: false, error: err.message || "Failed to trigger sync" };
+  }
+}
+
+// ==========================================
+// Dashboard Branding Settings & Ably Realtime
+// ==========================================
+
+export interface DashboardSettings {
+  dashboard_title: string;
+  dashboard_subtitle: string;
+  bot_enabled: boolean;
+}
+
+export async function fetchPublicSettings(): Promise<{
+  success: boolean;
+  dashboard_title?: string;
+  dashboard_subtitle?: string;
+}> {
+  try {
+    const res = await fetch(`${WORKER_URL}/api/settings/public`, { cache: "no-store" });
+    return await res.json();
+  } catch {
+    return { success: false };
+  }
+}
+
+export async function fetchAppSettings(): Promise<{
+  success: boolean;
+  settings?: DashboardSettings;
+  error?: string;
+}> {
+  try {
+    const res = await workerFetch(`${WORKER_URL}/api/settings`, { cache: "no-store" });
+    return await res.json();
+  } catch (err: any) {
+    return { success: false, error: err.message || "Failed to fetch settings" };
+  }
+}
+
+export async function updateAppSettings(
+  updates: Partial<DashboardSettings>
+): Promise<{ success: boolean; settings?: DashboardSettings; error?: string }> {
+  try {
+    const res = await workerFetch(`${WORKER_URL}/api/settings`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(updates),
+    });
+    return await res.json();
+  } catch (err: any) {
+    return { success: false, error: err.message || "Failed to update settings" };
+  }
+}
+
+export async function fetchRealtimeToken(format?: "sse"): Promise<{
+  success: boolean;
+  provider?: "ably" | "pusher" | "none";
+  channel?: string;
+  token?: string;
+  expires?: number;
+  tokenRequest?: any;
+  pusherKey?: string;
+  pusherCluster?: string;
+}> {
+  try {
+    const params = new URLSearchParams();
+    if (format) params.set("format", format);
+    appendScopeQueryParams(params);
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    const res = await workerFetch(`${WORKER_URL}/api/realtime/token${qs}`, {
+      cache: "no-store",
+    });
+    if (!res.ok) return { success: false };
+    return await res.json();
+  } catch {
+    return { success: false };
   }
 }

@@ -8,6 +8,7 @@ import {
   MessageSquare,
   FileText,
   QrCode,
+  Settings,
   Bell,
   LogOut,
   Menu,
@@ -15,11 +16,14 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { useNotification } from "@/context/NotificationContext";
+import { useSettings, getTitleInitials } from "@/context/SettingsContext";
 
 export default function Navbar() {
   const pathname = usePathname();
   const { logout, user } = useAuth();
+  const { settings } = useSettings();
   const { unreadCount, permission, requestPermission, isSupported } = useNotification();
+  const initials = getTitleInitials(settings.dashboard_title);
 
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
 
@@ -27,6 +31,7 @@ export default function Navbar() {
   const isChat = pathname === "/chat";
   const isTemplates = pathname === "/templates";
   const isOnboarding = pathname === "/onboarding";
+  const isSettings = pathname === "/settings";
 
   return (
     <>
@@ -38,14 +43,14 @@ export default function Navbar() {
         <div className="border-b border-slate-100 p-4">
           <div className="flex items-center space-x-3 min-w-0">
             <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-amber-600 to-amber-500 text-white flex items-center justify-center font-bold text-sm shadow-xs flex-shrink-0">
-              BS
+              {initials}
             </div>
             <div className="min-w-0">
               <h1 className="font-bold tracking-wider text-xs sm:text-sm bg-gradient-to-r from-slate-900 via-stone-800 to-amber-700 bg-clip-text text-transparent uppercase font-mono truncate">
-                THE BARBER SHOP
+                {settings.dashboard_title}
               </h1>
               <p className="text-[10px] text-slate-400 font-medium tracking-wide truncate">
-                Salon & Barber Lounge
+                {settings.dashboard_subtitle}
               </p>
             </div>
           </div>
@@ -108,6 +113,18 @@ export default function Navbar() {
             <span>Connect WhatsApp</span>
           </Link>
 
+          <Link
+            href="/settings"
+            className={`flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition ${
+              isSettings
+                ? "bg-gradient-to-r from-slate-900 to-zinc-800 text-white shadow-xs"
+                : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
+            }`}
+          >
+            <Settings className="w-4 h-4 flex-shrink-0" />
+            <span>Settings</span>
+          </Link>
+
           {/* Desktop Push Alerts Status & Prompt */}
           {isSupported && (
             <div className="pt-4 mt-4 border-t border-slate-100">
@@ -141,7 +158,7 @@ export default function Navbar() {
             </div>
             <div className="truncate">
               <p className="text-xs font-semibold text-slate-800 truncate">
-                {user?.name || "Barber Admin"}
+                {user?.name || "Admin"}
               </p>
               <p className="text-[10px] text-slate-400 truncate">{user?.email || "Manager"}</p>
             </div>
@@ -174,10 +191,10 @@ export default function Navbar() {
 
           <div className="flex items-center space-x-2">
             <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-amber-500 to-amber-700 text-white flex items-center justify-center text-xs font-bold font-mono">
-              BS
+              {initials}
             </div>
             <span className="font-bold tracking-wider text-xs uppercase font-mono text-slate-900 truncate max-w-[160px]">
-              THE BARBER SHOP
+              {settings.dashboard_title}
             </span>
           </div>
         </div>
@@ -230,14 +247,14 @@ export default function Navbar() {
             <div className="p-4 border-b border-slate-100 flex items-center justify-between">
               <div className="flex items-center space-x-2.5 min-w-0">
                 <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-amber-500 to-amber-700 text-white flex items-center justify-center font-bold text-xs shadow-xs flex-shrink-0">
-                  BS
+                  {initials}
                 </div>
                 <div className="min-w-0">
                   <h2 className="font-bold text-xs font-mono uppercase text-slate-900 truncate">
-                    THE BARBER SHOP
+                    {settings.dashboard_title}
                   </h2>
                   <p className="text-[10px] text-slate-400 font-medium truncate">
-                    Salon & Barber Lounge
+                    {settings.dashboard_subtitle}
                   </p>
                 </div>
               </div>
@@ -312,17 +329,30 @@ export default function Navbar() {
                 <QrCode className="w-4 h-4" />
                 <span>Connect WhatsApp</span>
               </Link>
+
+              <Link
+                href="/settings"
+                onClick={() => setIsMobileDrawerOpen(false)}
+                className={`flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition ${
+                  isSettings
+                    ? "bg-gradient-to-r from-slate-900 to-zinc-800 text-white shadow-xs"
+                    : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
+                }`}
+              >
+                <Settings className="w-4 h-4" />
+                <span>Settings</span>
+              </Link>
             </nav>
 
             {/* Drawer Footer */}
             <div className="p-4 border-t border-slate-100 bg-slate-50/50 flex items-center justify-between">
               <div className="flex items-center space-x-2 min-w-0">
                 <div className="w-8 h-8 rounded-full bg-gradient-to-br from-amber-600 to-amber-800 text-white flex items-center justify-center text-xs font-bold flex-shrink-0">
-                  {user?.name ? user.name.slice(0, 2).toUpperCase() : "BA"}
+                  {user?.name ? user.name.slice(0, 2).toUpperCase() : "AD"}
                 </div>
                 <div className="truncate">
                   <p className="text-xs font-semibold text-slate-800 truncate">
-                    {user?.name || "Barber Admin"}
+                    {user?.name || "Admin"}
                   </p>
                   <p className="text-[10px] text-slate-400 truncate">{user?.email || "Manager"}</p>
                 </div>

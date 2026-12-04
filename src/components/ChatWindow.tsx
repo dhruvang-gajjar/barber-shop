@@ -17,6 +17,7 @@ import type { StoredMessage } from "@/types";
 import { formatBubbleTime, formatPhoneNumber, cn } from "@/lib/utils";
 import { sendHumanMessage, resumeBotSession } from "@/lib/api";
 import { useToast } from "@/context/ToastContext";
+import { useSettings } from "@/context/SettingsContext";
 
 interface ChatWindowProps {
   phone: string | null;
@@ -29,13 +30,6 @@ interface ChatWindowProps {
   className?: string;
 }
 
-const CANNED_RESPONSES = [
-  "Hello! How can we help you at THE BARBER SHOP today?",
-  "Your appointment is confirmed. See you soon!",
-  "Please let us know which services you'd like to book.",
-  "Thank you for visiting THE BARBER SHOP!",
-];
-
 export default function ChatWindow({
   phone,
   senderName,
@@ -47,6 +41,16 @@ export default function ChatWindow({
   className,
 }: ChatWindowProps) {
   const { showToast } = useToast();
+  const { settings } = useSettings();
+  const cannedResponses = useMemo(
+    () => [
+      `Hello! How can we help you at ${settings.dashboard_title} today?`,
+      "Your appointment is confirmed. See you soon!",
+      "Please let us know which services you'd like to book.",
+      `Thank you for visiting ${settings.dashboard_title}!`,
+    ],
+    [settings.dashboard_title]
+  );
   const [inputText, setInputText] = useState("");
   const [isSending, setIsSending] = useState(false);
   const [isResumingBot, setIsResumingBot] = useState(false);
@@ -333,7 +337,7 @@ export default function ChatWindow({
         <span className="text-[11px] text-slate-500 font-medium whitespace-nowrap pl-1">
           Quick replies:
         </span>
-        {CANNED_RESPONSES.map((txt, idx) => (
+        {cannedResponses.map((txt, idx) => (
           <button
             key={idx}
             onClick={() => setInputText(txt)}

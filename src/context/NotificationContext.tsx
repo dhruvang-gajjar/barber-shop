@@ -2,11 +2,13 @@
 
 import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { getPusherClient } from "@/lib/pusher";
+import { subscribeRealtimeEvent } from "@/lib/realtime";
 import { matchesWhatsAppScopeEvent } from "@/lib/whatsappScope";
 import { fetchConversations } from "@/lib/api";
 import { playNotificationSound } from "@/lib/audio";
 import { useToast } from "@/context/ToastContext";
+import { useSettings } from "@/context/SettingsContext";
+import { useAuth } from "@/context/AuthContext";
 import type { StoredMessage, Lead } from "@/types";
 
 interface NotificationContextType {
@@ -30,6 +32,8 @@ const NotificationContext = createContext<NotificationContextType>({
 export function NotificationProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const { showToast } = useToast();
+  const { settings } = useSettings();
+  const { token } = useAuth();
   const [unreadCount, setUnreadCount] = useState<number>(0);
   const [permission, setPermission] = useState<NotificationPermission>("default");
   const [isSupported, setIsSupported] = useState<boolean>(false);
@@ -42,19 +46,20 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     }
   }, []);
 
-  // Update Title Bar with unread message count
+  // Update Title Bar with unread message count & dynamic dashboard title
   useEffect(() => {
     if (typeof document === "undefined") return;
-    const baseTitle = "THE BARBER SHOP";
+    const baseTitle = settings.dashboard_title || "ScaleMap";
     if (unreadCount > 0) {
       document.title = `(${unreadCount}) ${baseTitle}`;
     } else {
       document.title = baseTitle;
     }
-  }, [unreadCount]);
+  }, [unreadCount, settings.dashboard_title]);
 
-  // Fetch initial unread count from API
+  // Fetch initial unread count from API only when authenticated
   const refreshUnreadCount = useCallback(async () => {
+    if (!token) return;
     try {
       const convs = await fetchConversations(true);
       const total = convs.reduce((sum, c) => sum + (c.unread_count || 0), 0);
@@ -62,7 +67,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     } catch {
       // ignore
     }
-  }, []);
+  }, [token]);
 
   useEffect(() => {
     refreshUnreadCount();
@@ -90,12 +95,9 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
     }
   }, []);
 
-  // Subscribe to Pusher globally for real-time notifications & badge counts
+  // Subscribe to Ably (or Pusher fallback) globally for real-time notifications & badge counts
   useEffect(() => {
-    const pusher = getPusherClient();
-    if (!pusher) return;
-
-    const channel = pusher.subscribe("whatsapp-inbox");
+    if (!token) return;
 
     const handleNewMessage = (data: {
       message: StoredMessage;
@@ -188,16 +190,16 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
       }
     };
 
-    channel.bind("new-message", handleNewMessage);
-    channel.bind("new-lead", handleNewLead);
-    channel.bind("status-update", handleStatusUpdate);
+    const unsubMsg = subscribeRealtimeEvent("new-message", handleNewMessage);
+    const unsubLead = subscribeRealtimeEvent("new-lead", handleNewLead);
+    const unsubStatus = subscribeRealtimeEvent("status-update", handleStatusUpdate);
 
     return () => {
-      channel.unbind("new-message", handleNewMessage);
-      channel.unbind("new-lead", handleNewLead);
-      channel.unbind("status-update", handleStatusUpdate);
+      unsubMsg();
+      unsubLead();
+      unsubStatus();
     };
-  }, [router, showToast]);
+  }, [token, router, showToast]);
 
   return (
     <NotificationContext.Provider
