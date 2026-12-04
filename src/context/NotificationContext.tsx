@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { getPusherClient } from "@/lib/pusher";
+import { matchesWhatsAppScopeEvent } from "@/lib/whatsappScope";
 import { fetchConversations } from "@/lib/api";
 import { playNotificationSound } from "@/lib/audio";
 import { useToast } from "@/context/ToastContext";
@@ -96,7 +97,14 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
 
     const channel = pusher.subscribe("whatsapp-inbox");
 
-    const handleNewMessage = (data: { message: StoredMessage; phone_number: string }) => {
+    const handleNewMessage = (data: {
+      message: StoredMessage;
+      phone_number: string;
+      phone_number_id?: string;
+    }) => {
+      if (!matchesWhatsAppScopeEvent(data)) {
+        return;
+      }
       const { message, phone_number } = data;
 
       // Only alert on inbound messages from clients

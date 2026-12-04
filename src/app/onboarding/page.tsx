@@ -22,6 +22,11 @@ import {
   completeCoexistenceOnboarding,
   triggerCoexistenceDataSync,
 } from "@/lib/api";
+import {
+  getWhatsAppScope,
+  setPinnedWhatsAppScope,
+  type WhatsAppScopeConfig,
+} from "@/lib/whatsappScope";
 import { useToast } from "@/context/ToastContext";
 
 declare global {
@@ -74,6 +79,9 @@ export default function OnboardingPage() {
 
   const [isSyncing, setIsSyncing] = useState<string | null>(null);
   const [copiedWebhook, setCopiedWebhook] = useState(false);
+  const [activeScope, setActiveScope] = useState<WhatsAppScopeConfig>({
+    isEnvLocked: false,
+  });
   const [connections, setConnections] = useState<
     Array<{
       phone_number_id: string;
@@ -94,6 +102,7 @@ export default function OnboardingPage() {
 
   // Check HTTPS, saved App ID, and backend server readiness
   useEffect(() => {
+    setActiveScope(getWhatsAppScope());
     if (typeof window !== "undefined") {
       setIsHttps(window.location.protocol === "https:");
       const savedAppId = localStorage.getItem("meta_embedded_app_id");
@@ -548,63 +557,135 @@ export default function OnboardingPage() {
                 <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
                   Connected Coexistence Numbers ({connections.length})
                 </h3>
-                <button
-                  type="button"
-                  onClick={loadConnections}
-                  className="text-[11px] font-semibold text-amber-700 hover:text-amber-800 cursor-pointer"
-                >
-                  Refresh
-                </button>
+                <div className="flex items-center gap-3">
+                  {activeScope.isEnvLocked ? (
+                    <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-semibold">
+                      Locked via Env ({activeScope.phoneNumberId || activeScope.businessNumbers})
+                    </span>
+                  ) : activeScope.phoneNumberId || activeScope.businessNumbers ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPinnedWhatsAppScope(null);
+                        setActiveScope(getWhatsAppScope());
+                        showToast({ type: "info", title: "Cleared browser number pin" });
+                      }}
+                      className="text-[11px] font-semibold text-slate-500 hover:text-slate-800 cursor-pointer"
+                    >
+                      Clear Pin ({activeScope.phoneNumberId})
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={loadConnections}
+                    className="text-[11px] font-semibold text-amber-700 hover:text-amber-800 cursor-pointer"
+                  >
+                    Refresh
+                  </button>
+                </div>
               </div>
 
               {connections.length > 0 ? (
                 <div className="space-y-2.5">
-                  {connections.map((conn) => (
-                    <div
-                      key={conn.phone_number_id}
-                      className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                    >
-                      <div className="space-y-0.5 min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-bold text-slate-900">
-                            {conn.display_phone_number || conn.phone_number_id}
-                          </span>
-                          {conn.verified_name && (
-                            <span className="text-[10px] font-medium text-slate-500 truncate">
-                              ({conn.verified_name})
-                            </span>
-                          )}
-                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[9px] font-bold uppercase">
-                            {conn.mode}
-                          </span>
-                        </div>
-                        <p className="text-[10px] font-mono text-slate-500 truncate">
-                          Phone ID: {conn.phone_number_id} • WABA: {conn.waba_id}
-                        </p>
-                      </div>
+                  {connections.map((conn) => {
+                    const cleanDisplay = (conn.display_phone_number || "").replace(/\D/g, "");
+                    const isPinned =
+                      activeScope.phoneNumberId === conn.phone_number_id;
+                    const vercelEnvText = `NEXT_PUBLIC_WHATSAPP_PHONE_NUMBER_ID=${conn.phone_number_id}\nNEXT_PUBLIC_WHATSAPP_BUSINESS_NUMBERS=${cleanDisplay ? `${cleanDisplay},${conn.phone_number_id}` : conn.phone_number_id}`;
 
-                      <div className="flex items-center gap-1.5 flex-shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => handleManualSync("smb_app_state_sync", conn.phone_number_id)}
-                          disabled={Boolean(isSyncing)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-[11px] font-semibold transition cursor-pointer disabled:opacity-50"
-                        >
-                          <Users className="w-3 h-3 text-amber-600" />
-                          <span>Contacts</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleManualSync("history", conn.phone_number_id)}
-                          disabled={Boolean(isSyncing)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-[11px] font-semibold transition cursor-pointer disabled:opacity-50"
-                        >
-                          <History className="w-3 h-3 text-amber-600" />
-                          <span>History</span>
-                        </button>
+                    return (
+                      <div
+                        key={conn.phone_number_id}
+                        className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      >
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-xs font-bold text-slate-900">
+                              {conn.display_phone_number || conn.phone_number_id}
+                            </span>
+                            {conn.verified_name && (
+                              <span className="text-[10px] font-medium text-slate-500 truncate">
+                                ({conn.verified_name})
+                              </span>
+                            )}
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[9px] font-bold uppercase">
+                              {conn.mode}
+                            </span>
+                            {isPinned && (
+                              <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[9px] font-bold uppercase">
+                                Active Dashboard
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[10px] font-mono text-slate-500 truncate">
+                            Phone ID: {conn.phone_number_id} • WABA: {conn.waba_id}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 flex-wrap flex-shrink-0">
+                          {!activeScope.isEnvLocked && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPinnedWhatsAppScope({
+                                  phoneNumberId: conn.phone_number_id,
+                                  businessNumbers: cleanDisplay
+                                    ? `${cleanDisplay},${conn.phone_number_id}`
+                                    : conn.phone_number_id,
+                                });
+                                setActiveScope(getWhatsAppScope());
+                                showToast({
+                                  type: "success",
+                                  title: `Dashboard pinned to ${conn.display_phone_number || conn.phone_number_id}`,
+                                });
+                              }}
+                              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold transition cursor-pointer ${
+                                isPinned
+                                  ? "bg-amber-600 border-amber-600 text-white"
+                                  : "bg-white hover:bg-slate-100 border-slate-200 text-slate-700"
+                              }`}
+                            >
+                              <Check className="w-3 h-3" />
+                              <span>{isPinned ? "Pinned" : "Pin View"}</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard.writeText(vercelEnvText);
+                              showToast({
+                                type: "success",
+                                title: "Copied Vercel env vars for this number!",
+                              });
+                            }}
+                            title="Copy Vercel isolation environment variables"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-[11px] font-semibold transition cursor-pointer"
+                          >
+                            <Copy className="w-3 h-3 text-slate-500" />
+                            <span>Copy Env</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleManualSync("smb_app_state_sync", conn.phone_number_id)}
+                            disabled={Boolean(isSyncing)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-[11px] font-semibold transition cursor-pointer disabled:opacity-50"
+                          >
+                            <Users className="w-3 h-3 text-amber-600" />
+                            <span>Contacts</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleManualSync("history", conn.phone_number_id)}
+                            disabled={Boolean(isSyncing)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-[11px] font-semibold transition cursor-pointer disabled:opacity-50"
+                          >
+                            <History className="w-3 h-3 text-amber-600" />
+                            <span>History</span>
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               ) : (
                 <p className="text-xs text-slate-500 leading-relaxed">

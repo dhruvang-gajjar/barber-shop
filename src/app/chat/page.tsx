@@ -6,6 +6,7 @@ import ConversationList from "@/components/ConversationList";
 import ChatWindow from "@/components/ChatWindow";
 import { fetchConversations, fetchMessages } from "@/lib/api";
 import { getPusherClient } from "@/lib/pusher";
+import { matchesWhatsAppScopeEvent } from "@/lib/whatsappScope";
 import { useNotification } from "@/context/NotificationContext";
 import type { ConversationSummary, StoredMessage } from "@/types";
 
@@ -102,7 +103,14 @@ function ChatInbox() {
     const channel = pusher.subscribe("whatsapp-inbox");
 
     // 1. Instant New Message Event
-    const handleNewMessage = (data: { message: StoredMessage; phone_number: string }) => {
+    const handleNewMessage = (data: {
+      message: StoredMessage;
+      phone_number: string;
+      phone_number_id?: string;
+    }) => {
+      if (!matchesWhatsAppScopeEvent(data)) {
+        return;
+      }
       const newMsg = data.message;
       const phone = data.phone_number;
 

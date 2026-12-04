@@ -12,6 +12,7 @@ import type {
   RegisterRequest,
   UpdateProfileRequest,
 } from "../types";
+import { appendScopeQueryParams, getWhatsAppScope } from "./whatsappScope";
 
 const WORKER_URL =
   process.env.NEXT_PUBLIC_WORKER_URL || "https://meta-whatsapp-webhook.dhruvangg.workers.dev";
@@ -29,7 +30,9 @@ export async function fetchConversations(force = false): Promise<ConversationSum
 
   inFlightConversations = (async () => {
     try {
-      const res = await fetch(`${WORKER_URL}/api/conversations?limit=50`, {
+      const params = new URLSearchParams({ limit: "50" });
+      appendScopeQueryParams(params);
+      const res = await fetch(`${WORKER_URL}/api/conversations?${params.toString()}`, {
         cache: "no-store",
       });
       if (!res.ok) throw new Error(`HTTP error ${res.status}`);
@@ -56,16 +59,21 @@ const inFlightMessages = new Map<string, Promise<StoredMessage[]>>();
  */
 export async function fetchMessages(phone?: string, force = false): Promise<StoredMessage[]> {
   const cleanPhone = phone ? phone.replace(/\D/g, "") : undefined;
-  const key = cleanPhone || "__all__";
+  const scope = getWhatsAppScope();
+  const scopeKey = scope.phoneNumberId || scope.businessNumbers || "default";
+  const key = `${scopeKey}:${cleanPhone || "__all__"}`;
   if (inFlightMessages.has(key) && !force) {
     return inFlightMessages.get(key)!;
   }
 
   const promise = (async () => {
     try {
-      const url = cleanPhone
-        ? `${WORKER_URL}/api/messages?phone=${encodeURIComponent(cleanPhone)}&limit=100`
-        : `${WORKER_URL}/api/messages?limit=100`;
+      const params = new URLSearchParams({ limit: "100" });
+      if (cleanPhone) {
+        params.set("phone", cleanPhone);
+      }
+      appendScopeQueryParams(params);
+      const url = `${WORKER_URL}/api/messages?${params.toString()}`;
 
       const res = await fetch(url, { cache: "no-store" });
       if (!res.ok) throw new Error(`HTTP error ${res.status}`);
@@ -95,10 +103,15 @@ export async function sendHumanMessage(
   text: string
 ): Promise<{ success: boolean; message_id?: string; error?: string }> {
   try {
+    const scope = getWhatsAppScope();
     const res = await fetch(`${WORKER_URL}/api/send-message`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ to, text }),
+      body: JSON.stringify({
+        to,
+        text,
+        phone_number_id: scope.phoneNumberId,
+      }),
     });
 
     const data = await res.json();
@@ -226,7 +239,10 @@ export async function fetchTemplates(): Promise<{
   error?: string;
 }> {
   try {
-    const res = await fetch(`${WORKER_URL}/api/templates`, {
+    const params = new URLSearchParams();
+    appendScopeQueryParams(params);
+    const qs = params.toString() ? `?${params.toString()}` : "";
+    const res = await fetch(`${WORKER_URL}/api/templates${qs}`, {
       cache: "no-store",
     });
     const data = await res.json();
@@ -254,6 +270,7 @@ export async function sendWhatsAppTemplate(
   req: SendTemplateRequest
 ): Promise<SendTemplateResponse> {
   try {
+    const scope = getWhatsAppScope();
     const res = await fetch(`${WORKER_URL}/api/send-template`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -262,6 +279,7 @@ export async function sendWhatsAppTemplate(
         templateName: req.templateName,
         language: req.language || "en_US",
         components: req.components,
+        phone_number_id: scope.phoneNumberId,
       }),
     });
     const data = await res.json();
@@ -288,6 +306,10 @@ export async function uploadTemplateMedia(file: File): Promise<{
   try {
     const formData = new FormData();
     formData.append("file", file);
+    const scope = getWhatsAppScope();
+    if (scope.phoneNumberId) {
+      formData.append("phone_number_id", scope.phoneNumberId);
+    }
 
     const res = await fetch(`${WORKER_URL}/api/upload-media`, {
       method: "POST",
