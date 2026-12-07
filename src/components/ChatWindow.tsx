@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useEffect, useRef, useMemo, Fragment } from "react";
 import {
   Send,
   User,
@@ -14,7 +14,7 @@ import {
   ArrowLeft,
 } from "lucide-react";
 import type { StoredMessage } from "@/types";
-import { formatBubbleTime, formatPhoneNumber, cn } from "@/lib/utils";
+import { formatBubbleTime, formatPhoneNumber, getMessageDateKey, formatChatDateDivider, cn } from "@/lib/utils";
 import { sendHumanMessage, resumeBotSession } from "@/lib/api";
 import { useToast } from "@/context/ToastContext";
 import { useSettings } from "@/context/SettingsContext";
@@ -248,8 +248,15 @@ export default function ChatWindow({
             </div>
           </div>
         ) : (
-          displayedMessages.map((msg) => {
+          displayedMessages.map((msg, idx) => {
             const isOutbound = msg.direction === "outbound";
+            const currentDateKey = getMessageDateKey(msg.timestamp);
+            const prevDateKey =
+              idx > 0 ? getMessageDateKey(displayedMessages[idx - 1].timestamp) : "";
+            const dateLabel =
+              currentDateKey && currentDateKey !== prevDateKey
+                ? formatChatDateDivider(msg.timestamp)
+                : "";
             let failedReason: string | null = null;
             if (isOutbound && msg.status === "failed" && msg.metadata_json) {
               try {
@@ -264,12 +271,19 @@ export default function ChatWindow({
             }
 
             return (
-              <div
-                key={msg.id}
-                className={cn(
-                  "flex flex-col max-w-[85%] sm:max-w-[70%]",
-                  isOutbound ? "ml-auto items-end" : "mr-auto items-start"
+              <Fragment key={msg.id}>
+                {dateLabel && (
+                  <div className="flex justify-center my-2">
+                    <span className="px-2.5 py-0.5 rounded-lg bg-white/90 border border-slate-200/80 shadow-2xs text-[11px] font-medium text-slate-500 select-none">
+                      {dateLabel}
+                    </span>
+                  </div>
                 )}
+                <div
+                  className={cn(
+                    "flex flex-col max-w-[85%] sm:max-w-[70%]",
+                    isOutbound ? "ml-auto items-end" : "mr-auto items-start"
+                  )}
               >
                 <div
                   className={cn(
@@ -325,7 +339,8 @@ export default function ChatWindow({
                     {failedReason || "Not delivered by WhatsApp"}
                   </p>
                 )}
-              </div>
+                </div>
+              </Fragment>
             );
           })
         )}

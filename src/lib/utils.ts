@@ -48,6 +48,26 @@ export function formatBubbleTime(ts: number | string): string {
 }
 
 /**
+ * Returns a local calendar day key ("yyyy-MM-dd") for grouping chat messages by date.
+ */
+export function getMessageDateKey(ts: number | string): string {
+  const date = parseTimestamp(ts);
+  if (isNaN(date.getTime())) return "";
+  return format(date, "yyyy-MM-dd");
+}
+
+/**
+ * Formats a date divider pill for chat history: "Today", "Yesterday", or "7 Dec 2026".
+ */
+export function formatChatDateDivider(ts: number | string): string {
+  const date = parseTimestamp(ts);
+  if (isNaN(date.getTime())) return "";
+  if (isToday(date)) return "Today";
+  if (isYesterday(date)) return "Yesterday";
+  return format(date, "d MMM yyyy");
+}
+
+/**
  * Formats a timestamp into relative time ("5m ago", "2 hours ago")
  */
 export function formatRelativeTime(ts: number | string): string {
