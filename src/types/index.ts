@@ -160,3 +160,77 @@ export interface SalonQueueResponse {
   pending: Lead[];
   completed: Lead[];
 }
+
+export type HotelBookingStatus = "confirmed" | "checked_in" | "checked_out" | "cancelled";
+
+export interface HotelBookingCounts {
+  total: number;
+  confirmed: number;
+  checked_in: number;
+  checked_out: number;
+  cancelled: number;
+}
+
+export interface HotelBooking {
+  id: string;
+  booking_ref: string;
+  guest_name: string;
+  phone_number: string;
+  room_id: string | null;
+  room_name: string;
+  room_image: string | null;
+  checkin_date: string | null;
+  checkout_date: string | null;
+  stay_label: string;
+  nights: number | null;
+  guests: number | null;
+  amount: string;
+  summary: string;
+  status: HotelBookingStatus;
+  created_at: number;
+}
+
+export interface HotelBookingsResponse {
+  success: boolean;
+  hotel_name: string;
+  counts: HotelBookingCounts;
+  bookings: HotelBooking[];
+  error?: string;
+}
+
+export interface HotelRoom {
+  id: string;
+  name: string;
+  price_per_night: number;
+  price_formatted: string;
+  features: string;
+  size_sqm: number;
+  max_guests: number;
+  images: string[];
+}
+
+export interface HotelRoomsResponse {
+  success: boolean;
+  hotel_name: string;
+  rooms: HotelRoom[];
+  error?: string;
+}
+
+export interface CreateHotelBookingRequest {
+  guest_name: string;
+  phone_number: string;
+  room_id: string;
+  checkin_date: string;
+  checkout_date: string;
+  guests: number;
+  special_requests?: string;
+}
+
+export interface UpdateHotelBookingRequest {
+  status?: HotelBookingStatus;
+  room_id?: string;
+  guest_name?: string;
+  phone_number?: string;
+  amount?: string;
+  summary?: string;
+}

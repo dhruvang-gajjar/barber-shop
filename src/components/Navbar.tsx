@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Users,
+  BedDouble,
   MessageSquare,
   FileText,
   QrCode,
@@ -28,6 +29,7 @@ export default function Navbar() {
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
 
   const isQueue = pathname === "/";
+  const isHotelBookings = pathname === "/hotel-bookings" || pathname?.startsWith("/hotel-bookings/");
   const isChat = pathname === "/chat";
   const isTemplates = pathname === "/templates";
   const isOnboarding = pathname === "/onboarding";
@@ -68,6 +70,18 @@ export default function Navbar() {
           >
             <Users className="w-4 h-4 flex-shrink-0" />
             <span>Queue</span>
+          </Link>
+
+          <Link
+            href="/hotel-bookings"
+            className={`flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition ${
+              isHotelBookings
+                ? "bg-gradient-to-r from-slate-900 to-zinc-800 text-white shadow-xs"
+                : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
+            }`}
+          >
+            <BedDouble className="w-4 h-4 flex-shrink-0" />
+            <span>Hotel Bookings</span>
           </Link>
 
           <Link
@@ -282,6 +296,19 @@ export default function Navbar() {
               >
                 <Users className="w-4 h-4" />
                 <span>Queue</span>
+              </Link>
+
+              <Link
+                href="/hotel-bookings"
+                onClick={() => setIsMobileDrawerOpen(false)}
+                className={`flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition ${
+                  isHotelBookings
+                    ? "bg-gradient-to-r from-slate-900 to-zinc-800 text-white shadow-xs"
+                    : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
+                }`}
+              >
+                <BedDouble className="w-4 h-4" />
+                <span>Hotel Bookings</span>
               </Link>
 
               <Link

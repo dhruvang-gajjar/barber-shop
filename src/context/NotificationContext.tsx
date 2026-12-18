@@ -156,7 +156,7 @@ export function NotificationProvider({ children }: { children: React.ReactNode }
 
           n.onclick = () => {
             window.focus();
-            router.push("/leads");
+            router.push(lead.service === "Hotel" ? "/hotel-bookings" : "/leads");
           };
         } catch (e) {
           console.warn("Lead notification trigger failed:", e);

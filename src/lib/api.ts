@@ -11,6 +11,11 @@ import type {
   LoginRequest,
   RegisterRequest,
   UpdateProfileRequest,
+  HotelBooking,
+  HotelBookingsResponse,
+  HotelRoomsResponse,
+  CreateHotelBookingRequest,
+  UpdateHotelBookingRequest,
 } from "../types";
 import { appendScopeQueryParams, getWhatsAppScope } from "./whatsappScope";
 
@@ -702,5 +707,111 @@ export async function fetchRealtimeToken(format?: "sse"): Promise<{
     return await res.json();
   } catch {
     return { success: false };
+  }
+}
+
+// ==========================================
+// Hotel Bookings & Rooms APIs
+// ==========================================
+
+/**
+ * Fetches hotel bookings filtered by status and optional check-in/stay date.
+ */
+export async function fetchHotelBookings(
+  status = "all",
+  date = ""
+): Promise<HotelBookingsResponse> {
+  try {
+    const params = new URLSearchParams();
+    params.set("status", status || "all");
+    params.set("date", date || "");
+    const res = await workerFetch(`${WORKER_URL}/api/hotel/bookings?${params.toString()}`, {
+      cache: "no-store",
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data?.error || `HTTP error ${res.status}`);
+    }
+    return data;
+  } catch (err: any) {
+    console.error("fetchHotelBookings error:", err);
+    return {
+      success: false,
+      hotel_name: "",
+      counts: { total: 0, confirmed: 0, checked_in: 0, checked_out: 0, cancelled: 0 },
+      bookings: [],
+      error: err.message || "Failed to load hotel bookings",
+    };
+  }
+}
+
+/**
+ * Fetches available hotel room catalog for walk-in/demo booking creation.
+ */
+export async function fetchHotelRooms(): Promise<HotelRoomsResponse> {
+  try {
+    const res = await workerFetch(`${WORKER_URL}/api/hotel/rooms`, {
+      cache: "no-store",
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data?.error || `HTTP error ${res.status}`);
+    }
+    return data;
+  } catch (err: any) {
+    console.error("fetchHotelRooms error:", err);
+    return {
+      success: false,
+      hotel_name: "",
+      rooms: [],
+      error: err.message || "Failed to load hotel rooms",
+    };
+  }
+}
+
+/**
+ * Creates a walk-in or demo hotel booking.
+ */
+export async function createHotelBooking(
+  payload: CreateHotelBookingRequest
+): Promise<{ success: boolean; booking?: HotelBooking; error?: string }> {
+  try {
+    const res = await workerFetch(`${WORKER_URL}/api/hotel/bookings`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok && data?.success !== false) {
+      return { success: false, error: data?.error || `HTTP error ${res.status}` };
+    }
+    return data;
+  } catch (err: any) {
+    console.error("createHotelBooking error:", err);
+    return { success: false, error: err.message || "Failed to create booking" };
+  }
+}
+
+/**
+ * Updates a hotel booking (status transitions or details).
+ */
+export async function updateHotelBooking(
+  id: string,
+  updates: UpdateHotelBookingRequest
+): Promise<{ success: boolean; booking?: HotelBooking; error?: string }> {
+  try {
+    const res = await workerFetch(`${WORKER_URL}/api/hotel/bookings/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(updates),
+    });
+    const data = await res.json();
+    if (!res.ok && data?.success !== false) {
+      return { success: false, error: data?.error || `HTTP error ${res.status}` };
+    }
+    return data;
+  } catch (err: any) {
+    console.error("updateHotelBooking error:", err);
+    return { success: false, error: err.message || "Failed to update booking" };
   }
 }
